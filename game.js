@@ -1,0 +1,441 @@
+'use strict';
+// Logique du jeu de contrée (belote coinchée) à 4 joueurs.
+// Équipes : sièges 0 et 2 contre sièges 1 et 3.
+
+const SUITS = ['S', 'H', 'C', 'D']; // pique, cœur, trèfle, carreau
+const RANKS = ['7', '8', '9', 'T', 'J', 'Q', 'K', 'A'];
+const TRUMP_ORDER = ['7', '8', 'Q', 'K', 'T', 'A', '9', 'J']; // du plus faible au plus fort
+const PLAIN_ORDER = ['7', '8', '9', 'J', 'Q', 'K', 'T', 'A'];
+const TRUMP_PTS = { J: 20, '9': 14, A: 11, T: 10, K: 4, Q: 3, '8': 0, '7': 0 };
+const PLAIN_PTS = { A: 11, T: 10, K: 4, Q: 3, J: 2, '9': 0, '8': 0, '7': 0 };
+const BID_VALUES = [80, 90, 100, 110, 120, 130, 140, 150, 160, 250]; // 250 = capot
+
+const suitOf = c => c[1];
+const rankOf = c => c[0];
+const team = seat => seat % 2;
+
+function points(card, trump) {
+  return suitOf(card) === trump ? TRUMP_PTS[rankOf(card)] : PLAIN_PTS[rankOf(card)];
+}
+function strength(card, trump, led) {
+  const s = suitOf(card), r = rankOf(card);
+  if (s === trump) return 100 + TRUMP_ORDER.indexOf(r);
+  if (s === led) return 10 + PLAIN_ORDER.indexOf(r);
+  return 0;
+}
+function trickWinner(trick, trump) {
+  const led = suitOf(trick[0].card);
+  let best = trick[0];
+  for (const t of trick) if (strength(t.card, trump, led) > strength(best.card, trump, led)) best = t;
+  return best.seat;
+}
+function newDeck() {
+  const d = [];
+  for (const s of SUITS) for (const r of RANKS) d.push(r + s);
+  for (let i = d.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [d[i], d[j]] = [d[j], d[i]];
+  }
+  return d;
+}
+function sortHand(hand, trump) {
+  return hand.slice().sort((a, b) => {
+    const sa = SUITS.indexOf(suitOf(a)), sb = SUITS.indexOf(suitOf(b));
+    if (sa !== sb) return sa - sb;
+    const order = suitOf(a) === trump ? TRUMP_ORDER : PLAIN_ORDER;
+    return order.indexOf(rankOf(b)) - order.indexOf(rankOf(a));
+  });
+}
+
+// Cartes jouables selon les règles officielles (fournir, couper, surcouper, monter à l'atout).
+function legalCards(hand, trick, trump, seat) {
+  if (!trick.length) return hand.slice();
+  const led = suitOf(trick[0].card);
+  const winner = trickWinner(trick, trump);
+  const trumpsInTrick = trick.filter(t => suitOf(t.card) === trump);
+  const highestTrump = trumpsInTrick.reduce((m, t) => Math.max(m, strength(t.card, trump, led)), 0);
+  const myTrumps = hand.filter(c => suitOf(c) === trump);
+  const higherTrumps = myTrumps.filter(c => strength(c, trump, led) > highestTrump);
+
+  const follow = hand.filter(c => suitOf(c) === led);
+  if (follow.length) {
+    if (led === trump) return higherTrumps.length ? higherTrumps : follow;
+    return follow;
+  }
+  if (team(winner) === team(seat)) return hand.slice(); // partenaire maître : on peut se défausser
+  if (myTrumps.length) {
+    if (trumpsInTrick.length) return higherTrumps.length ? higherTrumps : myTrumps; // pisser si impossible de monter
+    return myTrumps;
+  }
+  return hand.slice();
+}
+
+class Game {
+  constructor(onChange) {
+    this.onChange = onChange || (() => {});
+    this.players = [null, null, null, null]; // {pid, name, bot, online}
+    this.hostPid = null;
+    this.target = 1000;
+    this.scoring = 'faits'; // 'faits' = points faits + contrat, 'annonces' = seulement le contrat
+    this.flash = null; // dernier grand moment affiché à tous (coinche, belote…)
+    this.flashId = 0;
+    this.phase = 'lobby';
+    this.scores = [0, 0];
+    this.dealer = Math.floor(Math.random() * 4);
+    this.handNo = 0;
+    this.log = [];
+    this.history = [];
+    this.timer = null;
+  }
+
+  // ---------- Salon ----------
+  seatOf(pid) { return this.players.findIndex(p => p && p.pid === pid); }
+
+  join(pid, name) {
+    name = String(name || 'Joueur').trim().slice(0, 16) || 'Joueur';
+    let seat = this.seatOf(pid);
+    if (seat >= 0) { this.players[seat].name = name; this.players[seat].online = true; }
+    else {
+      seat = this.players.findIndex(p => !p);
+      if (seat < 0) seat = this.players.findIndex(p => p && p.bot); // remplace un robot
+      if (seat < 0) throw new Error('La table est complète.');
+      this.players[seat] = { pid, name, bot: false, online: true };
+      this.say(`${name} rejoint la table.`);
+    }
+    if (!this.hostPid || this.seatOf(this.hostPid) < 0) this.hostPid = pid;
+    this.changed();
+    return seat;
+  }
+
+  setOnline(pid, online) {
+    const s = this.seatOf(pid);
+    if (s >= 0 && this.players[s].online !== online) { this.players[s].online = online; this.changed(); }
+  }
+
+  action(pid, a) {
+    const seat = this.seatOf(pid);
+    if (seat < 0) throw new Error("Tu n'es pas à cette table.");
+    const isHost = pid === this.hostPid;
+    switch (a.type) {
+      case 'seat': {
+        if (this.phase !== 'lobby') throw new Error('Partie en cours.');
+        const to = a.seat | 0;
+        if (to < 0 || to > 3 || this.players[to]) throw new Error('Place prise.');
+        this.players[to] = this.players[seat]; this.players[seat] = null; break;
+      }
+      case 'addBot': {
+        if (!isHost) throw new Error("Seul l'hôte peut ajouter un robot.");
+        const to = a.seat | 0;
+        if (to < 0 || to > 3 || this.players[to]) throw new Error('Place prise.');
+        const names = ['Robot Marcel', 'Robot Josette', 'Robot Gégé', 'Robot Paulette'];
+        this.players[to] = { pid: 'bot' + to + Date.now(), name: names[to], bot: true, online: true };
+        this.scheduleBot(); break;
+      }
+      case 'kick': {
+        if (!isHost) throw new Error("Seul l'hôte peut faire ça.");
+        const to = a.seat | 0, p = this.players[to];
+        if (!p || p.pid === pid) throw new Error('Impossible.');
+        if (this.phase === 'lobby') this.players[to] = null;
+        else { // en cours de partie : un robot prend le relais
+          this.players[to] = { pid: 'bot' + to + Date.now(), name: 'Robot (' + p.name + ')', bot: true, online: true };
+          this.scheduleBot();
+        }
+        break;
+      }
+      case 'target':
+        if (!isHost || this.phase !== 'lobby') throw new Error('Impossible.');
+        if ([500, 1000, 1500, 2000].includes(a.value)) this.target = a.value; break;
+      case 'scoring':
+        if (!isHost || this.phase !== 'lobby') throw new Error('Impossible.');
+        if (['faits', 'annonces'].includes(a.value)) this.scoring = a.value; break;
+      case 'start':
+        if (!isHost) throw new Error("Seul l'hôte peut lancer la partie.");
+        if (this.phase !== 'lobby' && this.phase !== 'gameEnd') throw new Error('Déjà lancée.');
+        if (this.players.some(p => !p)) throw new Error('Il faut 4 joueurs (ajoute des robots).');
+        this.scores = [0, 0]; this.history = []; this.handNo = 0;
+        this.deal(); break;
+      case 'next':
+        if (this.phase !== 'handEnd') throw new Error('Pas maintenant.');
+        this.nextHand(); break;
+      case 'bid': this.bid(seat, a); break;
+      case 'play': this.play(seat, a.card, !!a.belote); break;
+      default: throw new Error('Action inconnue.');
+    }
+    this.changed();
+  }
+
+  // ---------- Donne et enchères ----------
+  deal() {
+    clearTimeout(this.timer);
+    const deck = newDeck();
+    this.hands = [0, 1, 2, 3].map(i => deck.slice(i * 8, i * 8 + 8));
+    this.handNo++;
+    this.phase = 'bidding';
+    this.turn = (this.dealer + 1) % 4;
+    this.contract = null; // {seat, value, suit, mult}
+    this.bids = [null, null, null, null]; // dernière annonce de chaque joueur (pour l'affichage)
+    this.passes = 0;
+    this.awaitSurcoinche = false;
+    this.trick = []; this.lastTrick = null;
+    this.tricks = [0, 0]; this.cardPts = [0, 0];
+    this.belote = null; this.beloteSaid = 0;
+    this.result = null;
+    this.say(`Donne ${this.handNo} — ${this.players[this.dealer].name} distribue.`);
+  }
+
+  // Contre « à la volée » : un adversaire du preneur peut coincher à tout moment des enchères,
+  // même quand ce n'est pas son tour. Après une coinche, les deux joueurs de l'attaque peuvent surcoincher.
+  bidOptions(seat) {
+    if (this.phase !== 'bidding') return null;
+    if (this.awaitSurcoinche) {
+      return team(seat) === team(this.contract.seat) ? { values: [], surcoinche: true, coinche: false, pass: true } : null;
+    }
+    const canCoinche = !!this.contract && team(this.contract.seat) !== team(seat);
+    if (this.turn !== seat) return canCoinche ? { values: [], coinche: true, surcoinche: false, pass: false, volee: true } : null;
+    const min = this.contract ? this.contract.value : 0;
+    return { values: BID_VALUES.filter(v => v > min), coinche: canCoinche, surcoinche: false, pass: true };
+  }
+
+  bid(seat, a) {
+    const opt = this.bidOptions(seat);
+    if (!opt) throw new Error("Ce n'est pas ton tour.");
+    const name = this.players[seat].name;
+    if ((a.kind === 'pass' && !opt.pass) || (a.kind === 'bid' && opt.volee)) throw new Error("Ce n'est pas ton tour.");
+    if (a.kind === 'pass') {
+      this.bids[seat] = { kind: 'pass' };
+      if (this.awaitSurcoinche) { this.say(`${name} ne surcoinche pas.`); return this.startPlay(); }
+      this.passes++;
+      this.say(`${name} passe.`);
+      if (!this.contract && this.passes >= 4) {
+        this.say('Tout le monde passe : on redistribue.');
+        this.dealer = (this.dealer + 1) % 4;
+        return this.deal();
+      }
+      if (this.contract && this.passes >= 3) return this.startPlay();
+      this.turn = (this.turn + 1) % 4; return;
+    }
+    if (a.kind === 'bid') {
+      const v = a.value | 0;
+      if (!opt.values.includes(v) || !SUITS.includes(a.suit)) throw new Error('Annonce invalide.');
+      this.contract = { seat, value: v, suit: a.suit, mult: 1 };
+      this.bids[seat] = { kind: 'bid', value: v, suit: a.suit };
+      this.passes = 0;
+      this.say(`${name} annonce ${v === 250 ? 'capot' : v} ${SYM[a.suit]}.`);
+      this.turn = (this.turn + 1) % 4; return;
+    }
+    if (a.kind === 'coinche') {
+      if (!opt.coinche) throw new Error('Coinche impossible.');
+      this.contract.mult = 2;
+      this.bids[seat] = { kind: 'coinche' };
+      this.say(`${name} coinche !`);
+      this.doFlash(seat, 'Coinche !');
+      this.awaitSurcoinche = true;
+      this.turn = this.contract.seat; return;
+    }
+    if (a.kind === 'surcoinche') {
+      if (!opt.surcoinche) throw new Error('Surcoinche impossible.');
+      this.contract.mult = 4;
+      this.bids[seat] = { kind: 'surcoinche' };
+      this.say(`${name} surcoinche !!`);
+      this.doFlash(seat, 'Surcoinche !');
+      return this.startPlay();
+    }
+    throw new Error('Annonce invalide.');
+  }
+
+  startPlay() {
+    this.phase = 'playing';
+    this.awaitSurcoinche = false;
+    this.turn = (this.dealer + 1) % 4;
+    const t = this.contract.suit;
+    this.belote = this.hands.findIndex(h => h.includes('K' + t) && h.includes('Q' + t));
+    if (this.belote < 0) this.belote = null;
+  }
+
+  // ---------- Jeu de la carte ----------
+  legalFor(seat) {
+    if (this.phase !== 'playing' || this.turn !== seat || this.trick.length >= 4) return [];
+    return legalCards(this.hands[seat], this.trick, this.contract.suit, seat);
+  }
+
+  // Le joueur qui a roi + dame d'atout peut dire « Belote » en posant la première des deux.
+  // S'il ne l'annonce pas à ce moment-là, elle est perdue.
+  isBeloteCard(seat, card) {
+    const t = this.contract && this.contract.suit;
+    return seat === this.belote && suitOf(card) === t && (rankOf(card) === 'K' || rankOf(card) === 'Q');
+  }
+
+  play(seat, card, sayBelote) {
+    if (!this.legalFor(seat).includes(card)) throw new Error('Carte non jouable.');
+    const trump = this.contract.suit;
+    this.hands[seat] = this.hands[seat].filter(c => c !== card);
+    this.trick.push({ seat, card });
+    if (this.isBeloteCard(seat, card)) {
+      if (this.beloteSaid === 0) {
+        if (sayBelote) { this.beloteSaid = 1; this.say(`${this.players[seat].name} : Belote !`); this.doFlash(seat, 'Belote !'); }
+        else this.beloteSaid = -1; // pas annoncée : perdue
+      } else if (this.beloteSaid === 1) {
+        this.beloteSaid = 2; this.say(`${this.players[seat].name} : Rebelote !`); this.doFlash(seat, 'Rebelote !');
+      }
+    }
+    if (this.trick.length < 4) { this.turn = (this.turn + 1) % 4; return; }
+    // Pli complet : on le laisse visible un instant
+    const w = trickWinner(this.trick, trump);
+    this.turn = null;
+    this.trickWinnerSeat = w;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => { this.collect(); this.changed(); }, this.trickDelay ?? 1600);
+  }
+
+  collect() {
+    const trump = this.contract.suit, w = this.trickWinnerSeat;
+    const pts = this.trick.reduce((s, t) => s + points(t.card, trump), 0);
+    this.cardPts[team(w)] += pts;
+    this.tricks[team(w)]++;
+    this.lastTrick = { cards: this.trick, winner: w };
+    this.trick = [];
+    this.trickWinnerSeat = null;
+    if (this.hands.every(h => !h.length)) { this.cardPts[team(w)] += 10; return this.score(); } // dix de der
+    this.turn = w;
+  }
+
+  score() {
+    const c = this.contract, att = team(c.seat), def = 1 - att;
+    let cp = this.cardPts.slice();
+    let capot = null;
+    if (this.tricks[att] === 8) { cp = [0, 0]; cp[att] = 250; capot = att; }
+    if (this.tricks[def] === 8) { cp = [0, 0]; cp[def] = 250; capot = def; }
+    const bel = [0, 0];
+    if (this.belote !== null && this.beloteSaid >= 1) bel[team(this.belote)] = 20; // seulement si annoncée
+    const made = c.value === 250 ? this.tricks[att] === 8 : cp[att] + bel[att] >= c.value;
+    const gain = [0, 0];
+    if (this.scoring === 'annonces') {
+      // Points annoncés : on ne marque que le contrat
+      if (made) gain[att] = c.value * c.mult;
+      else gain[def] = 160 + c.value * c.mult;
+    } else if (made) {
+      // Points faits : contrat + points réalisés
+      if (c.mult === 1) { gain[att] = c.value + cp[att]; gain[def] = cp[def]; }
+      else gain[att] = c.value * c.mult + 160;
+    } else gain[def] = 160 + c.value * c.mult;
+    gain[0] += bel[0]; gain[1] += bel[1];
+    this.scores[0] += gain[0]; this.scores[1] += gain[1];
+    if (capot !== null) this.doFlash(c.seat, 'Capot !');
+    this.result = { made, scoring: this.scoring, cardPts: cp, belote: bel, gain, capot, contract: { ...c }, tricks: this.tricks.slice() };
+    this.history.push({ hand: this.handNo, contract: { ...c }, made, gain: gain.slice(), total: this.scores.slice() });
+    this.say(`${this.players[c.seat].name} ${made ? 'réussit' : 'chute'} son contrat.`);
+    const over = this.scores.some(s => s >= this.target);
+    if (over && this.scores[0] !== this.scores[1]) {
+      this.phase = 'gameEnd';
+      this.winner = this.scores[0] > this.scores[1] ? 0 : 1;
+      this.say('Fin de la partie !');
+    } else {
+      this.phase = 'handEnd';
+      clearTimeout(this.timer);
+      if (this.players.every(p => p.bot)) this.timer = setTimeout(() => { this.nextHand(); this.changed(); }, 300);
+    }
+  }
+
+  nextHand() {
+    this.dealer = (this.dealer + 1) % 4;
+    this.deal();
+  }
+
+  doFlash(seat, text) { this.flash = { id: ++this.flashId, seat, text }; }
+
+  say(msg) { this.log.push(msg); if (this.log.length > 30) this.log.shift(); }
+
+  changed() { this.scheduleBot(); this.onChange(); }
+
+  // ---------- Robots ----------
+  scheduleBot() {
+    if (this.botTimer) return;
+    const p = this.turn != null ? this.players[this.turn] : null;
+    if (!p || !p.bot || !['bidding', 'playing'].includes(this.phase)) return;
+    this.botTimer = setTimeout(() => {
+      this.botTimer = null;
+      const seat = this.turn, pl = this.players[seat];
+      if (!pl || !pl.bot) return;
+      try {
+        if (this.phase === 'bidding') this.bid(seat, botBid(this, seat));
+        else if (this.phase === 'playing') this.play(seat, botPlay(this, seat), true);
+      } catch (e) { console.error('bot', e); }
+      this.changed();
+    }, this.botDelay ?? 800);
+  }
+
+  // ---------- Vue envoyée à chaque joueur (sans les cartes des autres) ----------
+  view(pid) {
+    const me = this.seatOf(pid);
+    const inHand = ['bidding', 'playing', 'handEnd', 'gameEnd'].includes(this.phase) && this.hands;
+    const trump = this.contract && this.phase !== 'bidding' ? this.contract.suit : null;
+    return {
+      me, host: pid === this.hostPid, target: this.target, scoring: this.scoring, phase: this.phase,
+      flash: this.flash,
+      players: this.players.map(p => p && { name: p.name, bot: p.bot, online: p.online, host: p.pid === this.hostPid }),
+      scores: this.scores, dealer: this.dealer, turn: this.turn ?? null, handNo: this.handNo,
+      hand: inHand && me >= 0 ? sortHand(this.hands[me], trump || (this.contract && this.contract.suit)) : [],
+      counts: inHand ? this.hands.map(h => h.length) : [0, 0, 0, 0],
+      contract: this.contract || null, bids: this.bids || [], awaitSurcoinche: !!this.awaitSurcoinche,
+      bidOptions: me >= 0 ? this.bidOptions(me) : null,
+      legal: me >= 0 ? this.legalFor(me) : [],
+      trick: this.trick || [], trickWinner: this.trickWinnerSeat ?? null, lastTrick: this.lastTrick || null,
+      tricks: this.tricks || [0, 0],
+      // On ne révèle pas qui a la belote : seulement si c'est toi, et si elle a été annoncée
+      beloteMine: me >= 0 && this.belote === me && this.phase === 'playing' && this.beloteSaid === 0,
+      beloteSeat: this.beloteSaid >= 1 ? this.belote : null,
+      result: this.result || null, winner: this.phase === 'gameEnd' ? this.winner : null,
+      history: this.history, log: this.log.slice(-6),
+    };
+  }
+}
+
+const SYM = { S: '♠', H: '♥', C: '♣', D: '♦' };
+
+// --- Robot : enchères simples basées sur la force de la main ---
+function botBid(g, seat) {
+  const opt = g.bidOptions(seat);
+  if (opt.surcoinche || !opt.values.length) return { kind: 'pass' };
+  const hand = g.hands[seat];
+  if (g.contract && team(g.contract.seat) === team(seat)) return { kind: 'pass' };
+  let best = { est: 0, suit: null };
+  for (const s of SUITS) {
+    const trumps = hand.filter(c => suitOf(c) === s);
+    if (trumps.length < 3) continue;
+    let est = trumps.reduce((a, c) => a + TRUMP_PTS[rankOf(c)], 0) + 8 * trumps.length;
+    for (const c of hand) if (suitOf(c) !== s && rankOf(c) === 'A') est += 10;
+    if (!trumps.some(c => rankOf(c) === 'J')) est -= 15;
+    if (est > best.est) best = { est, suit: s };
+  }
+  const v = Math.min(160, Math.floor(best.est / 10) * 10);
+  if (best.suit && v >= 80 && opt.values.includes(v)) return { kind: 'bid', value: v, suit: best.suit };
+  return { kind: 'pass' };
+}
+
+// --- Robot : jeu de la carte ---
+function botPlay(g, seat) {
+  const trump = g.contract.suit, trick = g.trick;
+  const legal = g.legalFor(seat);
+  const cheap = arr => arr.slice().sort((a, b) => points(a, trump) - points(b, trump) || strength(a, trump, suitOf(a)) - strength(b, trump, suitOf(b)))[0];
+  if (!trick.length) {
+    const aces = legal.filter(c => suitOf(c) !== trump && rankOf(c) === 'A');
+    if (aces.length) return aces[0];
+    const att = team(g.contract.seat) === team(seat);
+    const tr = legal.filter(c => suitOf(c) === trump);
+    if (att && tr.some(c => rankOf(c) === 'J')) return 'J' + trump; // l'attaque fait tomber les atouts
+    return cheap(legal);
+  }
+  const led = suitOf(trick[0].card);
+  const winner = trickWinner(trick, trump);
+  if (team(winner) === team(seat)) {
+    // partenaire maître : on charge si on est dernier, sinon on joue petit
+    if (trick.length === 3) return legal.slice().sort((a, b) => points(b, trump) - points(a, trump))[0];
+    return cheap(legal);
+  }
+  const bestNow = Math.max(...trick.map(t => strength(t.card, trump, led)));
+  const winners = legal.filter(c => strength(c, trump, led) > bestNow);
+  if (winners.length) return winners.sort((a, b) => strength(a, trump, led) - strength(b, trump, led))[0];
+  return cheap(legal);
+}
+
+module.exports = { Game, legalCards, trickWinner, points, SUITS, BID_VALUES };

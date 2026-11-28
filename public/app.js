@@ -1,0 +1,414 @@
+'use strict';
+{
+const $ = id => document.getElementById(id);
+const SYM = { S: '♠', H: '♥', C: '♣', D: '♦' };
+const RED = { H: 1, D: 1 };
+const RK = { '7': '7', '8': '8', '9': '9', T: '10', J: 'V', Q: 'D', K: 'R', A: 'A' };
+const SUIT_NAME = { S: 'Pique', H: 'Cœur', C: 'Trèfle', D: 'Carreau' };
+const EASE = 'cubic-bezier(.22,1,.36,1)';
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} },
+};
+const setHTML = (el, html) => { if (el._h !== html) { el.innerHTML = html; el._h = html; return true; } return false; };
+
+let pid = store.get('pid');
+if (!pid) { pid = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now()).replace(/[^a-zA-Z0-9-]/g, ''); store.set('pid', pid); }
+let code = null, S = null, es = null, errCount = 0, bidValue = null, modalFor = null;
+let prevTrick = [], pendingFrom = {}, lastDealt = null, lastFlash = null, firstState = true, prevScores = null, pendingBelote = null;
+
+// ---------- Utilitaires ----------
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2600);
+}
+async function api(path, body) {
+  const r = await fetch('/api/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pid, ...body }) });
+  const j = await r.json().catch(() => ({ error: 'Serveur injoignable.' }));
+  if (!r.ok) throw new Error(j.error || 'Erreur');
+  return j;
+}
+const act = a => api('action', { code, action: a }).then(() => true, e => { toast(e.message); return false; });
+function show(id) { for (const s of ['home', 'lobby', 'table']) $(s).classList.toggle('hidden', s !== id); }
+function cardHTML(c, cls = '', style = '') {
+  c = String(c); const s = c[1], r = c[0], rk = RK[r] || '?', sy = SYM[s] || '?';
+  const center = 'JQK'.includes(r) ? `<span class="face">${rk}</span>` : `<span class="pip">${sy}</span>`;
+  return `<div class="card ${RED[s] ? 'r' : ''} ${cls}" data-c="${esc(c)}" style="${style}"><span class="tl">${rk}<br>${sy}</span>${center}<span class="br">${rk}<br>${sy}</span></div>`;
+}
+const rot = c => ((c.charCodeAt(0) * 7 + c.charCodeAt(1) * 13) % 13) - 6; // petite inclinaison naturelle, stable par carte
+const pname = seat => (S.players[seat] && S.players[seat].name) || '—';
+const rel = seat => (seat - S.me + 4) % 4;
+const us = () => S.me % 2;
+const bidLabel = v => (v === 250 ? 'Capot' : v);
+const center = r => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
+const avatarRect = seat => $('pl' + rel(seat)).querySelector('.av').getBoundingClientRect();
+const SCORING_HELP = {
+  faits: "Points faits : l'équipe qui réussit marque son contrat + les points réalisés ; la défense garde ses points.",
+  annonces: "Points annoncés : l'équipe qui réussit marque uniquement son contrat ; la défense ne marque rien.",
+};
+
+// ---------- Accueil ----------
+$('name').value = store.get('name') || '';
+const qp = new URLSearchParams(location.search).get('p');
+if (qp) $('code').value = qp.toUpperCase();
+function myName() {
+  const n = $('name').value.trim();
+  if (!n) { toast("Indique ton prénom d'abord."); $('name').focus(); return null; }
+  store.set('name', n); return n;
+}
+$('btnCreate').onclick = async () => {
+  const n = myName(); if (!n) return;
+  try { const r = await api('create', { name: n }); enter(r.code); } catch (e) { toast(e.message); }
+};
+$('btnJoin').onclick = async () => {
+  const n = myName(); if (!n) return;
+  const c = $('code').value.trim().toUpperCase();
+  if (c.length !== 4) return toast('Le code fait 4 caractères.');
+  try { const r = await api('join', { code: c, name: n }); enter(r.code); } catch (e) { toast(e.message); }
+};
+$('code').addEventListener('keydown', e => { if (e.key === 'Enter') $('btnJoin').click(); });
+
+function enter(c) {
+  code = c; store.set('room', c); firstState = true;
+  history.replaceState(null, '', '/?p=' + c);
+  if (es) es.close();
+  errCount = 0;
+  es = new EventSource(`/api/stream?room=${encodeURIComponent(c)}&pid=${encodeURIComponent(pid)}`);
+  es.onmessage = ev => { errCount = 0; S = JSON.parse(ev.data); render(); };
+  es.onerror = async () => {
+    if (++errCount < 3) return;
+    try { await api('join', { code, name: store.get('name') || 'Joueur' }); errCount = 0; }
+    catch (e) { if (/existe pas/.test(e.message)) { leave(); toast('Cette partie a expiré.'); } }
+  };
+}
+function leave() {
+  if (es) es.close(); es = null; code = null; S = null;
+  store.set('room', null); history.replaceState(null, '', '/');
+  closeModal(); show('home');
+}
+
+// ---------- Rendu ----------
+function render() {
+  if (!S) return;
+  if (firstState) { lastFlash = S.flash ? S.flash.id : null; prevScores = S.scores.slice(); }
+  if (S.phase === 'lobby') { closeModal(); show('lobby'); renderLobby(); }
+  else { show('table'); renderTable(); }
+  firstState = false;
+}
+
+function renderLobby() {
+  $('lobbyCode').textContent = code;
+  setHTML($('seats'), [0, 1, 2, 3].map(i => {
+    const p = S.players[i];
+    let inner;
+    if (p) {
+      inner = `<div class="av" style="--tc:${i % 2 === us() ? 'var(--us)' : 'var(--them)'}">${esc(p.name.slice(0, 1).toUpperCase())}</div>
+        <div class="nm">${esc(p.name)}${i === S.me ? ' (toi)' : ''}</div><div class="tm">${p.host ? 'Hôte · ' : ''}${p.bot ? 'Robot' : p.online ? 'Connecté' : 'Absent'}</div>`;
+      if (S.host && i !== S.me) inner += `<button class="mini" data-kick="${i}">Retirer</button>`;
+    } else {
+      inner = `<div class="tm">Place libre</div><button class="mini" data-sit="${i}">M'asseoir ici</button>`;
+      if (S.host) inner += `<button class="mini" data-bot="${i}">+ Robot</button>`;
+    }
+    return `<div class="seat t${i % 2 === us() ? 0 : 1} ${p ? 'filled' : ''}" style="grid-area:s${rel(i)}">${inner}</div>`;
+  }).join('') + `<div class="mid">★<br>Contrée<br>★</div>`);
+  const full = S.players.every(Boolean);
+  for (const b of $('segTarget').children) { b.classList.toggle('on', +b.dataset.t === S.target); b.disabled = !S.host; }
+  for (const b of $('segScoring').children) { b.classList.toggle('on', b.dataset.sc === S.scoring); b.disabled = !S.host; }
+  $('scoringHelp').textContent = SCORING_HELP[S.scoring] + ' La belote doit être annoncée pour compter.';
+  $('btnStart').classList.toggle('hidden', !S.host);
+  $('btnStart').disabled = !full;
+  $('lobbyWait').textContent = S.host
+    ? (full ? 'Tout le monde est assis !' : 'Il faut 4 joueurs : invite tes amis ou ajoute des robots.')
+    : "En attente du lancement par l'hôte…";
+}
+$('seats').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.sit) act({ type: 'seat', seat: +b.dataset.sit });
+  if (b.dataset.bot) act({ type: 'addBot', seat: +b.dataset.bot });
+  if (b.dataset.kick) act({ type: 'kick', seat: +b.dataset.kick });
+};
+$('segTarget').onclick = e => { const b = e.target.closest('button'); if (b && S.host) act({ type: 'target', value: +b.dataset.t }); };
+$('segScoring').onclick = e => { const b = e.target.closest('button'); if (b && S.host) act({ type: 'scoring', value: b.dataset.sc }); };
+$('btnStart').onclick = () => act({ type: 'start' });
+$('btnLeave').onclick = leave;
+$('btnShare').onclick = async () => {
+  const url = location.origin + '/?p=' + code;
+  const text = `Viens jouer à la contrée avec moi ! Code : ${code}`;
+  try { if (navigator.share) return await navigator.share({ title: 'Contrée', text, url }); } catch { return; }
+  try { await navigator.clipboard.writeText(text + ' ' + url); toast('Lien copié, colle-le à tes amis.'); }
+  catch { toast('Envoie ce lien : ' + url); }
+};
+
+function contractHTML() {
+  const c = S.contract;
+  const tag = c && c.mult > 1 ? `<span class="tag">${c.mult === 4 ? 'SURCOINCHÉ' : 'COINCHÉ'}</span>` : '';
+  if (S.phase === 'bidding') {
+    if (!c) return `Enchères<span class="big">—</span>${esc(pname(S.dealer))} distribue`;
+    return `Meilleure annonce<span class="big ${RED[c.suit] ? 'r' : ''}">${bidLabel(c.value)} ${SYM[c.suit]}</span>${esc(pname(c.seat))}${tag}`;
+  }
+  if (!c) return '';
+  return `Contrat<span class="big ${RED[c.suit] ? 'r' : ''}">${bidLabel(c.value)} ${SYM[c.suit]}</span>${esc(pname(c.seat))}${tag}`;
+}
+
+function bubbleFor(seat) {
+  if (S.phase !== 'bidding' || !S.bids[seat]) return '';
+  const b = S.bids[seat];
+  if (b.kind === 'pass') return `<div class="bubble pass">Passe</div>`;
+  if (b.kind === 'bid') return `<div class="bubble ${RED[b.suit] ? 'r' : ''}">${bidLabel(b.value)} ${SYM[b.suit]}</div>`;
+  return `<div class="bubble co">${b.kind === 'coinche' ? 'Coinche !' : 'Surcoinche !'}</div>`;
+}
+
+function renderPlayers() {
+  for (let seat = 0; seat < 4; seat++) {
+    const el = $('pl' + rel(seat)), p = S.players[seat];
+    if (!el.firstChild || el._seat !== seat) {
+      el.innerHTML = '<div class="bub"></div><div class="av"></div><div class="nm"></div><div class="meta"></div><div class="backs"></div>';
+      el._seat = seat; for (const c of el.children) c._h = null;
+    }
+    const [bub, av, nm, meta, backs] = el.children;
+    const off = p && !p.online && !p.bot;
+    el.className = `pl p${rel(seat)} t${seat % 2 === us() ? 0 : 1} ${S.turn === seat ? 'turn' : ''} ${off ? 'off' : ''}`;
+    setHTML(bub, bubbleFor(seat));
+    setHTML(av, esc((p ? p.name : '?').slice(0, 1).toUpperCase()) + (seat === S.dealer ? '<span class="dealer">D</span>' : ''));
+    setHTML(nm, esc(p ? p.name : '—') + (rel(seat) === 0 ? ' (toi)' : ''));
+    setHTML(meta, off ? 'absent' : S.beloteSeat === seat ? 'Belote ✓' : '');
+    const n = rel(seat) === 0 ? 0 : S.counts[seat] || 0;
+    setHTML(backs, Array.from({ length: n }, (_, k) => `<i style="--k:${k + (8 - n) / 2}"></i>`).join(''));
+  }
+}
+
+function renderTable() {
+  const a = us();
+  $('table').classList.toggle('bidding', S.phase === 'bidding');
+  for (const [id, t] of [['sUs', a], ['sThem', 1 - a]]) {
+    const el = $(id);
+    if (String(S.scores[t]) !== el.textContent) {
+      el.textContent = S.scores[t];
+      if (!firstState) { el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); }
+    }
+  }
+  setHTML($('contract'), contractHTML());
+  renderPlayers();
+  renderTrick();
+  $('log').textContent = S.log.length ? S.log[S.log.length - 1] : '';
+  renderHand();
+  renderBids();
+  renderFlash();
+  renderResult();
+}
+
+// ---------- Pli : les cartes volent depuis le joueur, puis partent vers le gagnant ----------
+function renderTrick() {
+  const tr = $('trick');
+  if (prevTrick.length && !S.trick.length) collectTrick();
+  const key = S.trick.map(t => t.card).join(',') + '|' + S.trickWinner + '|' + S.me;
+  if (tr._k === key) return;
+  const old = new Set(prevTrick.map(t => t.card));
+  tr.innerHTML = S.trick.map(t => `<div class="slot s${rel(t.seat)}" style="--r:${rot(t.card)}deg">${cardHTML(t.card, S.trickWinner === t.seat ? 'win' : '')}</div>`).join('');
+  tr._k = key;
+  if (!firstState) for (const t of S.trick) if (!old.has(t.card)) flyIn(tr.querySelector(`[data-c="${t.card}"]`), t.seat, t.card);
+  prevTrick = S.trick.slice();
+}
+function flyIn(el, seat, card) {
+  if (!el || reduced) return;
+  const to = center(el.getBoundingClientRect());
+  const mine = pendingFrom[card];
+  const fromR = mine || avatarRect(seat);
+  delete pendingFrom[card];
+  const from = center(fromR);
+  const sc = mine ? fromR.width / el.offsetWidth : 0.45;
+  const spin = mine ? 0 : (rel(seat) === 1 ? 25 : rel(seat) === 3 ? -25 : 12);
+  el.animate([
+    { transform: `translate(${from.x - to.x}px,${from.y - to.y}px) rotate(${spin}deg) scale(${sc})`, opacity: mine ? 1 : 0.3 },
+    { transform: 'translate(0,0) rotate(0) scale(1.06)', opacity: 1, offset: 0.8 },
+    { transform: 'none', opacity: 1 },
+  ], { duration: mine ? 420 : 520, easing: EASE });
+}
+function collectTrick() {
+  const w = S.lastTrick ? S.lastTrick.winner : null;
+  const cards = [...$('trick').querySelectorAll('.card')];
+  if (w == null || !cards.length || reduced) return;
+  const to = center(avatarRect(w));
+  cards.forEach((el, i) => {
+    const r = el.getBoundingClientRect(), c = center(r);
+    const g = el.cloneNode(true);
+    g.classList.remove('win');
+    g.style.left = (c.x - el.offsetWidth / 2) + 'px'; g.style.top = (c.y - el.offsetHeight / 2) + 'px';
+    $('fx').appendChild(g);
+    g.animate([
+      { transform: `rotate(${rot(el.dataset.c)}deg)`, opacity: 1 },
+      { transform: `translate(${(to.x - c.x) * 0.15}px,${(to.y - c.y) * 0.15}px) rotate(0) scale(1.05)`, opacity: 1, offset: 0.25 },
+      { transform: `translate(${to.x - c.x}px,${to.y - c.y}px) rotate(${(i - 1.5) * 20}deg) scale(.32)`, opacity: 0 },
+    ], { duration: 620, delay: i * 45, easing: 'cubic-bezier(.55,0,.35,1)', fill: 'both' }).onfinish = () => g.remove();
+  });
+}
+
+// ---------- Main du joueur, en éventail ----------
+function renderHand() {
+  const h = $('hand');
+  const myTurn = S.phase === 'playing' && S.turn === S.me;
+  const trump = S.contract && S.phase !== 'bidding' ? S.contract.suit : null;
+  h.classList.toggle('myturn', myTurn);
+  const key = S.hand.join(','), n = S.hand.length;
+  if (h._k !== key) {
+    const pos = i => { const d = i - (n - 1) / 2; return { r: d * 4, y: d * d * 1.6 }; };
+    h.innerHTML = S.hand.map((c, i) => { const p = pos(i); return cardHTML(c, '', `--r:${p.r}deg;--y:${p.y}px`); }).join('');
+    h._k = key;
+    if (n === 8 && S.handNo !== lastDealt && S.phase === 'bidding') { lastDealt = S.handNo; dealIn(pos); }
+  }
+  for (const el of h.children) {
+    const c = el.dataset.c, ok = S.legal.includes(c);
+    el.classList.toggle('can', myTurn && ok);
+    el.classList.toggle('cant', myTurn && !ok);
+    el.classList.toggle('atout', !!trump && c[1] === trump);
+  }
+}
+function dealIn(pos) {
+  if (reduced) return;
+  const src = center($('trick').getBoundingClientRect());
+  [...$('hand').children].forEach((el, i) => {
+    const r = center(el.getBoundingClientRect()), p = pos(i);
+    el.animate([
+      { transform: `translate(${src.x - r.x}px,${src.y - r.y}px) rotate(${(i % 2 ? 1 : -1) * 30}deg) scale(.5)`, opacity: 0 },
+      { opacity: 1, offset: 0.3 },
+      { transform: `translateY(${p.y}px) rotate(${p.r}deg)` },
+    ], { duration: 520, delay: 120 + i * 70, easing: EASE, fill: 'backwards' });
+  });
+}
+
+$('hand').onclick = e => {
+  const el = e.target.closest('.card'); if (!el || !S) return;
+  if (S.phase !== 'playing' || S.turn !== S.me) return toast("Ce n'est pas ton tour.");
+  const c = el.dataset.c;
+  if (!S.legal.includes(c)) return toast(ruleHint());
+  const t = S.contract.suit;
+  if (S.beloteMine && c[1] === t && (c[0] === 'K' || c[0] === 'Q')) {
+    pendingBelote = { el, c };
+    return openModal(`<h2>Belote ?</h2><p class="hint" style="text-align:left">Tu as le roi et la dame d'atout. Annonce-la maintenant pour marquer 20 points : si tu ne dis rien, elle est perdue.</p>
+      <button class="btn gold" data-m="bel-yes">Belote !</button><button class="btn" data-m="bel-no">Jouer sans annoncer</button>`, 'belote');
+  }
+  playCard(el, c, false);
+};
+function playCard(el, c, belote) {
+  pendingFrom[c] = el.getBoundingClientRect();
+  el.classList.add('leaving');
+  act({ type: 'play', card: c, belote }).then(ok => { if (!ok) { el.classList.remove('leaving'); delete pendingFrom[c]; } });
+}
+function ruleHint() {
+  if (!S.trick.length) return 'Carte non jouable.';
+  const led = S.trick[0].card[1], t = S.contract.suit;
+  if (S.hand.some(c => c[1] === led)) return led === t ? "Tu dois monter à l'atout si tu peux." : `Tu dois fournir à ${SUIT_NAME[led]}.`;
+  return 'Tu dois couper (et surcouper si tu peux).';
+}
+
+// ---------- Enchères ----------
+function renderBids() {
+  const o = S.bidOptions, panel = $('bidPanel');
+  if (!o) { panel.classList.add('hidden'); bidValue = null; panel._h = null; return; }
+  panel.classList.remove('hidden');
+  if (o.volee) {
+    return setHTML(panel, `<div class="volee"><span>Contrer à la volée ?</span><button class="btn red" data-k="coinche">Coincher !</button></div>`);
+  }
+  if (o.surcoinche) {
+    return setHTML(panel, `<div class="title">Ton contrat est coinché !</div><div class="actions"><button class="btn" data-k="pass">On joue (×2)</button><button class="btn red" data-k="surcoinche">Surcoincher (×4)</button></div>`);
+  }
+  if (bidValue != null && !o.values.includes(bidValue)) bidValue = null;
+  setHTML(panel, `<div class="title">À toi d'annoncer</div>
+    <div class="chips">${o.values.map(v => `<button class="chipbtn ${v === 250 ? 'capot' : ''} ${v === bidValue ? 'on' : ''}" data-v="${v}">${bidLabel(v)}</button>`).join('')}</div>
+    <div class="suits">${['S', 'H', 'C', 'D'].map(s => `<button class="suitbtn ${RED[s] ? 'r' : ''}" data-s="${s}" ${bidValue == null ? 'disabled' : ''} aria-label="${SUIT_NAME[s]}">${SYM[s]}</button>`).join('')}</div>
+    <div class="actions"><button class="btn" data-k="pass">Passer</button>${o.coinche ? '<button class="btn red" data-k="coinche">Coincher !</button>' : ''}</div>
+    <div class="hint">${bidValue == null ? "Choisis un jeton, puis la couleur d'atout." : `${bidLabel(bidValue)} à quelle couleur ?`}</div>`);
+}
+$('bidPanel').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.v) { bidValue = +b.dataset.v; return renderBids(); }
+  if (b.dataset.s && bidValue != null) { const v = bidValue; bidValue = null; return act({ type: 'bid', kind: 'bid', value: v, suit: b.dataset.s }); }
+  if (b.dataset.k) act({ type: 'bid', kind: b.dataset.k });
+};
+
+// ---------- Grands moments : coinche, belote, capot ----------
+function renderFlash() {
+  const f = S.flash;
+  if (!f || f.id === lastFlash) return;
+  lastFlash = f.id;
+  const el = $('flash');
+  el.innerHTML = `<div class="stamp">${esc(f.text)}</div><div class="who">${esc(pname(f.seat))}</div>`;
+  clearTimeout(renderFlash.t); renderFlash.t = setTimeout(() => { el.innerHTML = ''; }, 2000);
+}
+
+// ---------- Résultats ----------
+function renderResult() {
+  if (S.phase !== 'handEnd' && S.phase !== 'gameEnd') { if (modalFor && modalFor.startsWith('r')) closeModal(); return; }
+  const key = 'r' + S.handNo + S.phase;
+  if (modalFor === key) return;
+  const r = S.result, a = us(), b = 1 - a, c = r.contract;
+  const attIsUs = c.seat % 2 === a;
+  const title = r.made ? (attIsUs ? 'Contrat réussi !' : 'Ils ont fait leur contrat') : (attIsUs ? 'Dedans…' : 'Ils sont dedans !');
+  let html = `<h2>${title}</h2><div class="${r.made ? 'good' : 'bad'}">${esc(pname(c.seat))} : ${bidLabel(c.value)} ${SYM[c.suit]}${c.mult > 1 ? (c.mult === 4 ? ' surcoinché' : ' coinché') : ''} — ${r.made ? 'réussi' : 'chuté'}</div>
+  <table><tr><th>${r.scoring === 'annonces' ? 'Points annoncés' : 'Points faits'}</th><th class="us">Nous</th><th class="them">Eux</th></tr>
+  <tr><td>Plis</td><td>${r.tricks[a]}</td><td>${r.tricks[b]}</td></tr>
+  <tr><td>Points des cartes${r.capot !== null ? ' (capot)' : ''}</td><td>${r.cardPts[a]}</td><td>${r.cardPts[b]}</td></tr>
+  <tr><td>Belote annoncée</td><td>${r.belote[a] || '—'}</td><td>${r.belote[b] || '—'}</td></tr>
+  <tr><td><b>Marqué</b></td><td class="us"><b>+${r.gain[a]}</b></td><td class="them"><b>+${r.gain[b]}</b></td></tr>
+  <tr><td>Total</td><td class="us">${S.scores[a]}</td><td class="them">${S.scores[b]}</td></tr></table>`;
+  if (S.phase === 'gameEnd') {
+    html += `<h2>${S.winner === a ? 'Victoire ! 🤠' : 'Défaite…'}</h2><p class="hint">Partie en ${S.target} points terminée.</p>`;
+    html += S.host ? `<button class="btn gold" data-m="restart">Rejouer une partie</button>` : `<p class="hint">L'hôte peut relancer une partie.</p>`;
+    html += `<button class="btn ghost" data-m="quit">Quitter</button>`;
+  } else html += `<button class="btn gold" data-m="next">Donne suivante</button>`;
+  // On laisse le dernier pli partir avant d'afficher le résultat
+  setTimeout(() => { if (S && S.phase === (key.endsWith('gameEnd') ? 'gameEnd' : 'handEnd') && 'r' + S.handNo + S.phase === key) openModal(html, key); }, firstState ? 0 : 700);
+  modalFor = key;
+}
+
+function openModal(html, key) { $('sheet').innerHTML = html; $('modal').classList.remove('hidden'); modalFor = key; }
+function closeModal() { $('modal').classList.add('hidden'); modalFor = null; }
+$('modal').onclick = e => {
+  if (e.target === $('modal') && (modalFor === 'menu' || modalFor === 'belote')) { pendingBelote = null; return closeModal(); }
+  const b = e.target.closest('button'); if (!b) return;
+  const m = b.dataset.m;
+  if (m === 'next') act({ type: 'next' });
+  if (m === 'restart') act({ type: 'start' });
+  if (m === 'quit') { if (b.dataset.sure) leave(); else { b.dataset.sure = 1; b.textContent = 'Sûr ? Touche encore pour quitter'; } }
+  if (m === 'close') closeModal();
+  if (m === 'bot') act({ type: 'kick', seat: +b.dataset.s }).then(closeModal);
+  if ((m === 'bel-yes' || m === 'bel-no') && pendingBelote) {
+    const { el, c } = pendingBelote; pendingBelote = null; closeModal();
+    playCard(el, c, m === 'bel-yes');
+  }
+};
+
+$('btnMenu').onclick = () => {
+  const a = us();
+  let html = `<h2>Table ${esc(code)}</h2><p class="hint" style="text-align:left">Partie en ${S.target} points · ${S.scoring === 'annonces' ? 'points annoncés' : 'points faits'}</p>`;
+  if (S.lastTrick) html += `<div>Dernier pli, remporté par ${esc(pname(S.lastTrick.winner))}</div><div class="lt">${S.lastTrick.cards.map(t => cardHTML(t.card)).join('')}</div>`;
+  if (S.history.length) {
+    html += `<table><tr><th>Donne</th><th>Contrat</th><th class="us">Nous</th><th class="them">Eux</th></tr>` +
+      S.history.slice().reverse().map(h => `<tr><td>${h.hand}</td><td class="${h.made ? 'good' : 'bad'}">${bidLabel(h.contract.value)} ${SYM[h.contract.suit]}${h.contract.mult > 1 ? ' ×' + h.contract.mult : ''}</td><td>${h.total[a]}</td><td>${h.total[1 - a]}</td></tr>`).join('') + `</table>`;
+  }
+  if (S.host) S.players.forEach((p, i) => { if (p && !p.bot && !p.online && i !== S.me) html += `<button class="btn" data-m="bot" data-s="${i}">Remplacer ${esc(p.name)} (absent) par un robot</button>`; });
+  html += `<details><summary>Rappel des règles</summary><p>Enchères de 80 à 160, puis capot. Coinche ×2 (à la volée : à tout moment des enchères), surcoinche ×4.
+    Le contrat est réussi si l'attaque atteint son annonce, belote comprise. ${SCORING_HELP[S.scoring]}
+    En cas de chute, la défense marque 160 + le contrat (× coinche). La belote vaut 20 points à condition de l'annoncer en posant le roi ou la dame d'atout. Dix de der : 10.</p></details>`;
+  html += `<button class="btn" data-m="close">Fermer</button><button class="btn ghost" data-m="quit">Quitter la partie</button>`;
+  openModal(html, 'menu');
+};
+
+// ---------- Installation sur l'écran d'accueil ----------
+let deferred = null;
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault(); deferred = e;
+  $('installHint').innerHTML = '<button class="btn" id="btnInstall">Installer l\'appli sur ce téléphone</button>';
+  $('btnInstall').onclick = async () => { deferred.prompt(); await deferred.userChoice; deferred = null; $('installHint').textContent = ''; };
+});
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+if (!standalone && /iPhone|iPad|iPod/.test(navigator.userAgent)) $('installHint').textContent = "Pour l'installer : bouton Partager ⬆️ puis « Sur l'écran d'accueil ».";
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+
+// Reprise automatique de la dernière partie
+const saved = qp || store.get('room');
+if (saved && store.get('name')) api('join', { code: saved, name: store.get('name') }).then(r => enter(r.code)).catch(() => { store.set('room', null); show('home'); });
+else show('home');
+}

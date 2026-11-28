@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#140c07">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Contrée">
+<title>Contrée entre amis</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rye&family=Outfit:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<!-- Accueil -->
+<section id="home" class="screen hidden">
+  <div class="home-card">
+    <div class="fan" aria-hidden="true">
+      <div class="card big r"><span class="tl">A<br>♥</span><span class="pip">♥</span></div>
+      <div class="card big"><span class="tl">A<br>♠</span><span class="pip">♠</span></div>
+      <div class="card big r"><span class="tl">A<br>♦</span><span class="pip">♦</span></div>
+      <div class="card big"><span class="tl">A<br>♣</span><span class="pip">♣</span></div>
+    </div>
+    <h1 class="brand">Contrée</h1>
+    <p class="sub">★ Belote coinchée · Texas saloon ★</p>
+    <label for="name">Ton prénom</label>
+    <input id="name" maxlength="16" autocomplete="nickname" placeholder="ex. Julie">
+    <button id="btnCreate" class="btn gold big">Ouvrir une table</button>
+    <div class="or"><span>ou rejoindre avec un code</span></div>
+    <div class="row">
+      <input id="code" maxlength="4" placeholder="CODE" autocapitalize="characters" autocomplete="off">
+      <button id="btnJoin" class="btn">Rejoindre</button>
+    </div>
+    <p id="installHint" class="hint"></p>
+  </div>
+</section>
+
+<!-- Salon -->
+<section id="lobby" class="screen hidden">
+  <div class="lobby-head">
+    <div class="kicker">Code de la table</div>
+    <div id="lobbyCode" class="bigcode">----</div>
+    <button id="btnShare" class="btn">Inviter des amis</button>
+  </div>
+  <div id="seats" class="seats"></div>
+  <p class="hint">Touche une place pour t'asseoir. Ton partenaire est en face de toi.</p>
+  <div id="hostZone" class="settings">
+    <div class="set">
+      <span class="lbl">Partie en</span>
+      <div class="seg" id="segTarget">
+        <button data-t="500">500</button><button data-t="1000">1000</button><button data-t="1500">1500</button><button data-t="2000">2000</button>
+      </div>
+    </div>
+    <div class="set">
+      <span class="lbl">Comptage</span>
+      <div class="seg" id="segScoring">
+        <button data-sc="faits">Points faits</button><button data-sc="annonces">Points annoncés</button>
+      </div>
+    </div>
+    <p class="hint" id="scoringHelp"></p>
+  </div>
+  <p id="lobbyRules" class="hint"></p>
+  <button id="btnStart" class="btn gold big">Distribuer les cartes</button>
+  <p id="lobbyWait" class="hint"></p>
+  <button id="btnLeave" class="btn ghost">Quitter la table</button>
+</section>
+
+<!-- Table de jeu -->
+<section id="table" class="screen hidden">
+  <header class="bar">
+    <div class="score us"><i class="chip"></i><div><span>Nous</span><b id="sUs">0</b></div></div>
+    <div id="contract" class="contract"></div>
+    <div class="score them"><div><span>Eux</span><b id="sThem">0</b></div><i class="chip"></i></div>
+    <button id="btnMenu" class="iconbtn" aria-label="Menu">☰</button>
+  </header>
+  <div class="room" id="room">
+    <div class="rail"><div class="felt"><div class="felt-logo">★ Contrée ★<small>↺ sens du jeu</small></div></div></div>
+    <div class="pl p2" id="pl2"></div>
+    <div class="pl p3" id="pl3"></div>
+    <div class="pl p1" id="pl1"></div>
+    <div class="pl p0" id="pl0"></div>
+    <div class="trick" id="trick"></div>
+    <div class="flash" id="flash"></div>
+    <div class="log" id="log"></div>
+  </div>
+  <div id="bidPanel" class="bidpanel hidden"></div>
+  <div id="hand" class="hand"></div>
+</section>
+
+<div id="fx" class="fx"></div>
+<div id="modal" class="modal hidden"><div class="sheet" id="sheet"></div></div>
+<div id="toast" class="toast"></div>
+
+<script src="/app.js"></script>
+</body>
+</html>
