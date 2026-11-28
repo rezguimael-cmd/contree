@@ -74,6 +74,15 @@ console.log('Règles de pose : OK');
   g3.action('p2', { type: 'bid', kind: 'surcoinche' });
   assert.strictEqual(g3.contract.mult, 4); assert.strictEqual(g3.phase, 'playing');
   console.log('Contre à la volée : OK');
+  // Chat et emojis
+  g3.action('p1', { type: 'chat', text: '  Bien   joué <b>!</b> ' });
+  assert.strictEqual(g3.chat[0].text, 'Bien joué <b>!</b>');
+  assert.throws(() => g3.action('p1', { type: 'chat', text: 'spam' }), /Doucement/);
+  g3.action('p2', { type: 'emote', emoji: '🍅', to: 1 });
+  assert.throws(() => { g3.lastSpeak = {}; g3.action('p2', { type: 'emote', emoji: '🍅', to: 2 }); }, /invalide/);
+  assert.throws(() => { g3.lastSpeak = {}; g3.action('p2', { type: 'emote', emoji: 'X' }); }, /invalide/);
+  assert.strictEqual(g3.view('p0').emotes.length, 1);
+  console.log('Chat et emojis : OK');
 }
 
 (async () => {

@@ -1,5 +1,5 @@
 // Service worker : garde l'interface en cache pour un démarrage rapide.
-const CACHE = 'contree-v3';
+const CACHE = 'contree-v4';
 const SHELL = ['/', '/index.html', '/style.css', '/app.js', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', e => {

@@ -8,6 +8,8 @@ const TRUMP_ORDER = ['7', '8', 'Q', 'K', 'T', 'A', '9', 'J']; // du plus faible 
 const PLAIN_ORDER = ['7', '8', '9', 'J', 'Q', 'K', 'T', 'A'];
 const TRUMP_PTS = { J: 20, '9': 14, A: 11, T: 10, K: 4, Q: 3, '8': 0, '7': 0 };
 const PLAIN_PTS = { A: 11, T: 10, K: 4, Q: 3, J: 2, '9': 0, '8': 0, '7': 0 };
+const REACTIONS = ['😂', '😎', '😡', '😭', '👏', '🔥', '🤠', '🙏', '😱', '🤔', '😘', '💪'];
+const THROWS = ['🍅', '🍺', '🌹', '💋', '🥚', '🎯', '💩', '🍾'];
 const BID_VALUES = [80, 90, 100, 110, 120, 130, 140, 150, 160, 250]; // 250 = capot
 
 const suitOf = c => c[1];
@@ -86,6 +88,14 @@ class Game {
     this.log = [];
     this.history = [];
     this.timer = null;
+    this.chat = []; this.emotes = []; this.msgId = 0; this.lastSpeak = {};
+  }
+
+  // Anti-spam : un message ou un emoji toutes les 0,6 s par joueur
+  throttle(pid) {
+    const now = Date.now();
+    if (now - (this.lastSpeak[pid] || 0) < 600) throw new Error('Doucement… 🙂');
+    this.lastSpeak[pid] = now;
   }
 
   // ---------- Salon ----------
@@ -157,6 +167,23 @@ class Game {
       case 'next':
         if (this.phase !== 'handEnd') throw new Error('Pas maintenant.');
         this.nextHand(); break;
+      case 'chat': {
+        const text = String(a.text || '').replace(/\s+/g, ' ').trim().slice(0, 140);
+        if (!text) throw new Error('Message vide.');
+        this.throttle(pid);
+        this.chat.push({ id: ++this.msgId, seat, text });
+        if (this.chat.length > 60) this.chat.shift();
+        break;
+      }
+      case 'emote': {
+        const e = String(a.emoji || '');
+        const to = a.to == null ? null : a.to | 0;
+        if (to === null ? !REACTIONS.includes(e) : (!THROWS.includes(e) || to < 0 || to > 3 || to === seat || !this.players[to])) throw new Error('Emoji invalide.');
+        this.throttle(pid);
+        this.emotes.push({ id: ++this.msgId, seat, to, e });
+        if (this.emotes.length > 12) this.emotes.shift();
+        break;
+      }
       case 'bid': this.bid(seat, a); break;
       case 'play': this.play(seat, a.card, !!a.belote); break;
       default: throw new Error('Action inconnue.');
@@ -386,6 +413,7 @@ class Game {
       beloteSeat: this.beloteSaid >= 1 ? this.belote : null,
       result: this.result || null, winner: this.phase === 'gameEnd' ? this.winner : null,
       history: this.history, log: this.log.slice(-6),
+      chat: this.chat.slice(-40), emotes: this.emotes.slice(-8),
     };
   }
 }
@@ -438,4 +466,4 @@ function botPlay(g, seat) {
   return cheap(legal);
 }
 
-module.exports = { Game, legalCards, trickWinner, points, SUITS, BID_VALUES };
+module.exports = { REACTIONS, THROWS, Game, legalCards, trickWinner, points, SUITS, BID_VALUES };

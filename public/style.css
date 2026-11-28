@@ -232,3 +232,31 @@ input:focus{border-color:var(--gold)}
 .volee .btn{flex:none;font-family:"Outfit",sans-serif}
 .bidpanel:has(.volee){padding:8px 12px}
 .felt-logo small{display:block;font-family:"Outfit",sans-serif;font-size:13px;letter-spacing:1px;color:#ffffff38;margin-top:4px}
+
+/* ---------- Chat et emojis ---------- */
+.fabs{position:absolute;right:10px;top:10px;z-index:5;display:flex;flex-direction:column;gap:8px}
+.fab{position:relative;width:46px;height:46px;border-radius:50%;border:1.5px solid #6b4a26;cursor:pointer;font-size:22px;
+  background:linear-gradient(#3a2414,#1c1009);box-shadow:0 3px 0 #0a0503,0 6px 14px #0008;transition:transform .2s var(--spring)}
+.fab:active{transform:scale(.9)}
+.badge{position:absolute;top:-5px;right:-5px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:var(--red);color:#fff;
+  font-size:12px;font-weight:800;display:grid;place-items:center;animation:pop .4s var(--spring)}
+.pl .av{cursor:pointer}
+.say{position:absolute;top:100%;left:50%;margin-top:4px;transform:translateX(-50%);width:max-content;max-width:170px;z-index:6;pointer-events:none;
+  background:#fff;color:#15171b;font-size:13px;font-weight:600;line-height:1.3;padding:6px 10px;border-radius:12px;box-shadow:0 4px 12px #000a;
+  overflow-wrap:anywhere;opacity:0;transition:opacity .3s}
+.say.show{opacity:1;animation:pop .45s var(--spring)}
+.p0 .say{top:auto;bottom:100%;margin:0 0 4px}
+.emo-fly{position:fixed;width:48px;height:48px;font-size:38px;line-height:48px;text-align:center;pointer-events:none;z-index:9;filter:drop-shadow(0 4px 6px #0009)}
+.av.hit{animation:hit .55s var(--ease)}
+@keyframes hit{20%{transform:rotate(-14deg) scale(.88)}50%{transform:rotate(10deg) scale(1.05)}80%{transform:rotate(-4deg)}}
+.chatlist{max-height:42dvh;min-height:120px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;margin:10px 0;padding-right:4px}
+.msg{align-self:flex-start;max-width:85%;background:#1a0f08;border:1px solid #3e2614;border-radius:14px 14px 14px 4px;padding:6px 11px}
+.msg.me{align-self:flex-end;background:#3a2a10;border-color:var(--gold2);border-radius:14px 14px 4px 14px}
+.msg b{display:block;font-size:12px;color:var(--us)}.msg.t1 b{color:var(--them)}
+.msg span{overflow-wrap:anywhere}
+.chatform{display:flex;gap:8px}.chatform input{flex:1}.sheet .chatform .btn{width:auto;margin:0}
+.emogrid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin:12px 0}
+.emobtn{font-size:30px;aspect-ratio:1;border-radius:14px;border:1px solid #3e2614;background:#1a0f08;cursor:pointer;transition:transform .2s var(--spring)}
+.emobtn:active{transform:scale(1.25)}
+.targets{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.sheet .targets .btn{flex:1;width:auto;margin:0}
+.p1 .say{left:auto;right:0;transform:none}.p3 .say{left:0;transform:none}

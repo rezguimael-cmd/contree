@@ -17,6 +17,9 @@ const setHTML = (el, html) => { if (el._h !== html) { el.innerHTML = html; el._h
 let pid = store.get('pid');
 if (!pid) { pid = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now()).replace(/[^a-zA-Z0-9-]/g, ''); store.set('pid', pid); }
 let code = null, S = null, es = null, errCount = 0, bidValue = null, modalFor = null;
+const REACTIONS = ['😂', '😎', '😡', '😭', '👏', '🔥', '🤠', '🙏', '😱', '🤔', '😘', '💪'];
+const THROWS = ['🍅', '🍺', '🌹', '💋', '🥚', '🎯', '💩', '🍾'];
+let seenChat = 0, seenEmote = 0, unread = 0;
 let prevTrick = [], pendingFrom = {}, lastDealt = null, lastFlash = null, firstState = true, prevScores = null, pendingBelote = null;
 
 // ---------- Utilitaires ----------
@@ -92,9 +95,14 @@ function leave() {
 // ---------- Rendu ----------
 function render() {
   if (!S) return;
-  if (firstState) { lastFlash = S.flash ? S.flash.id : null; prevScores = S.scores.slice(); }
+  if (firstState) {
+    lastFlash = S.flash ? S.flash.id : null; prevScores = S.scores.slice();
+    seenChat = S.chat.length ? S.chat[S.chat.length - 1].id : 0;
+    seenEmote = S.emotes.length ? S.emotes[S.emotes.length - 1].id : 0;
+  }
   if (S.phase === 'lobby') { closeModal(); show('lobby'); renderLobby(); }
   else { show('table'); renderTable(); }
+  renderSocial();
   firstState = false;
 }
 
@@ -164,7 +172,7 @@ function renderPlayers() {
   for (let seat = 0; seat < 4; seat++) {
     const el = $('pl' + rel(seat)), p = S.players[seat];
     if (!el.firstChild || el._seat !== seat) {
-      el.innerHTML = '<div class="bub"></div><div class="av"></div><div class="nm"></div><div class="meta"></div><div class="backs"></div>';
+      el.innerHTML = '<div class="bub"></div><div class="av"></div><div class="nm"></div><div class="meta"></div><div class="backs"></div><div class="say"></div>';
       el._seat = seat; for (const c of el.children) c._h = null;
     }
     const [bub, av, nm, meta, backs] = el.children;
@@ -366,9 +374,12 @@ function renderResult() {
 function openModal(html, key) { $('sheet').innerHTML = html; $('modal').classList.remove('hidden'); modalFor = key; }
 function closeModal() { $('modal').classList.add('hidden'); modalFor = null; }
 $('modal').onclick = e => {
-  if (e.target === $('modal') && (modalFor === 'menu' || modalFor === 'belote')) { pendingBelote = null; return closeModal(); }
+  if (e.target === $('modal') && ['menu', 'belote', 'chat', 'emo'].includes(modalFor)) { pendingBelote = null; return closeModal(); }
   const b = e.target.closest('button'); if (!b) return;
   const m = b.dataset.m;
+  if (b.dataset.emo) { act({ type: 'emote', emoji: b.dataset.emo }); return closeModal(); }
+  if (b.dataset.target) return openEmo(+b.dataset.target);
+  if (b.dataset.throw) { act({ type: 'emote', emoji: b.dataset.throw, to: +b.dataset.to }); return closeModal(); }
   if (m === 'next') act({ type: 'next' });
   if (m === 'restart') act({ type: 'start' });
   if (m === 'quit') { if (b.dataset.sure) leave(); else { b.dataset.sure = 1; b.textContent = 'Sûr ? Touche encore pour quitter'; } }
@@ -395,6 +406,107 @@ $('btnMenu').onclick = () => {
   html += `<button class="btn" data-m="close">Fermer</button><button class="btn ghost" data-m="quit">Quitter la partie</button>`;
   openModal(html, 'menu');
 };
+
+// ---------- Chat et emojis ----------
+function renderSocial() {
+  const onTable = !$('table').classList.contains('hidden');
+  for (const m of S.chat) {
+    if (m.id <= seenChat) continue;
+    seenChat = m.id;
+    if (m.seat !== S.me) {
+      if (onTable) showSay(m.seat, m.text);
+      if (modalFor !== 'chat') unread++;
+    }
+  }
+  const badge = $('chatBadge');
+  badge.textContent = unread > 9 ? '9+' : unread;
+  badge.classList.toggle('hidden', !unread);
+  if (modalFor === 'chat') refreshChat();
+  for (const e of S.emotes) {
+    if (e.id <= seenEmote) continue;
+    seenEmote = e.id;
+    if (!onTable || reduced) continue;
+    if (e.to == null) popReaction(e.seat, e.e); else throwAt(e.seat, e.to, e.e);
+  }
+}
+function showSay(seat, text) {
+  const el = $('pl' + rel(seat)).querySelector('.say'); if (!el) return;
+  el.textContent = text;
+  el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+  clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 4000);
+}
+function fxEmoji(e, x, y) {
+  const s = document.createElement('span');
+  s.className = 'emo-fly'; s.textContent = e;
+  s.style.left = (x - 24) + 'px'; s.style.top = (y - 24) + 'px';
+  $('fx').appendChild(s); return s;
+}
+function popReaction(seat, e) {
+  const c = center(avatarRect(seat));
+  const s = fxEmoji(e, c.x, c.y - 30);
+  s.animate([
+    { transform: 'scale(.2)', opacity: 0 },
+    { transform: 'scale(1.7) translateY(-10px)', opacity: 1, offset: 0.2 },
+    { transform: 'scale(1.3) translateY(-26px)', opacity: 1, offset: 0.75 },
+    { transform: 'scale(1.1) translateY(-60px)', opacity: 0 },
+  ], { duration: 1800, easing: EASE }).onfinish = () => s.remove();
+}
+function throwAt(from, to, e) {
+  const a = center(avatarRect(from)), b = center(avatarRect(to));
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const s = fxEmoji(e, a.x, a.y);
+  s.animate([
+    { transform: 'translate(0,0) rotate(0) scale(.8)' },
+    { transform: `translate(${dx / 2}px,${dy / 2 - 90}px) rotate(380deg) scale(1.5)`, offset: 0.5 },
+    { transform: `translate(${dx}px,${dy}px) rotate(720deg) scale(1.1)` },
+  ], { duration: 850, easing: 'cubic-bezier(.45,.05,.55,.95)' }).onfinish = () => {
+    s.style.transform = `translate(${dx}px,${dy}px)`;
+    s.animate([
+      { transform: `translate(${dx}px,${dy}px) scale(1.1)`, opacity: 1 },
+      { transform: `translate(${dx}px,${dy}px) scale(2.6)`, opacity: 0.9, offset: 0.3 },
+      { transform: `translate(${dx}px,${dy + 20}px) scale(2.2)`, opacity: 0 },
+    ], { duration: 900, easing: EASE }).onfinish = () => s.remove();
+    const av = $('pl' + rel(to)).querySelector('.av');
+    av.classList.remove('hit'); void av.offsetWidth; av.classList.add('hit');
+  };
+}
+
+function openChat() {
+  unread = 0; $('chatBadge').classList.add('hidden');
+  openModal(`<h2>Chat de la table</h2><div class="chatlist" id="chatList"></div>
+    <form class="chatform" id="chatForm"><input id="chatInput" maxlength="140" placeholder="Écris ce que tu veux…" autocomplete="off" enterkeyhint="send"><button class="btn gold" type="submit">Envoyer</button></form>
+    <button class="btn ghost" data-m="close">Fermer</button>`, 'chat');
+  refreshChat();
+  $('chatForm').onsubmit = ev => {
+    ev.preventDefault();
+    const inp = $('chatInput'), t = inp.value.trim();
+    if (!t) return;
+    act({ type: 'chat', text: t }).then(ok => { if (ok) inp.value = ''; });
+  };
+}
+function refreshChat() {
+  const list = $('chatList'); if (!list) return;
+  const html = S.chat.length ? S.chat.map(m => `<div class="msg ${m.seat === S.me ? 'me' : ''} t${m.seat % 2 === us() ? 0 : 1}"><b>${esc(pname(m.seat))}</b><span>${esc(m.text)}</span></div>`).join('')
+    : '<p class="hint">Aucun message pour l\'instant. Lance la discussion !</p>';
+  if (setHTML(list, html)) list.scrollTop = list.scrollHeight;
+}
+function openEmo(target) {
+  let html;
+  if (target == null) {
+    html = `<h2>Réagir</h2><div class="emogrid">${REACTIONS.map(e => `<button class="emobtn" data-emo="${e}">${e}</button>`).join('')}</div>
+      <div class="kicker">Lancer quelque chose sur…</div><div class="targets">${[1, 2, 3].map(r => { const seat = (S.me + r) % 4; return S.players[seat] ? `<button class="btn" data-target="${seat}">${esc(pname(seat))}</button>` : ''; }).join('')}</div>`;
+  } else {
+    html = `<h2>Lancer sur ${esc(pname(target))}</h2><div class="emogrid">${THROWS.map(e => `<button class="emobtn" data-throw="${e}" data-to="${target}">${e}</button>`).join('')}</div>`;
+  }
+  openModal(html + '<button class="btn ghost" data-m="close">Fermer</button>', 'emo');
+}
+$('btnChat').onclick = openChat;
+$('btnEmo').onclick = () => openEmo(null);
+$('room').addEventListener('click', e => {
+  const pl = e.target.closest('.pl');
+  if (!pl || !S || pl._seat == null || pl._seat === S.me || !S.players[pl._seat]) return;
+  openEmo(pl._seat);
+});
 
 // ---------- Installation sur l'écran d'accueil ----------
 let deferred = null;
