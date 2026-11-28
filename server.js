@@ -84,13 +84,13 @@ const server = http.createServer(async (req, res) => {
       if (!validPid(body.pid)) return json(res, 400, { error: 'Identifiant invalide.' });
       if (url.pathname === '/api/create') {
         const room = createRoom();
-        room.game.join(body.pid, body.name);
+        room.game.join(body.pid, body.name, body.avatar);
         return json(res, 200, { code: room.code });
       }
       const room = getRoom(body.code);
       if (!room) return json(res, 404, { error: "Cette partie n'existe pas (ou a expiré)." });
       if (url.pathname === '/api/join') {
-        room.game.join(body.pid, body.name);
+        room.game.join(body.pid, body.name, body.avatar);
         return json(res, 200, { code: room.code });
       }
       if (url.pathname === '/api/action') {

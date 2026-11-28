@@ -17,8 +17,8 @@ const setHTML = (el, html) => { if (el._h !== html) { el.innerHTML = html; el._h
 let pid = store.get('pid');
 if (!pid) { pid = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now()).replace(/[^a-zA-Z0-9-]/g, ''); store.set('pid', pid); }
 let code = null, S = null, es = null, errCount = 0, bidValue = null, modalFor = null;
-const REACTIONS = ['😂', '😎', '😡', '😭', '👏', '🔥', '🤠', '🙏', '😱', '🤔', '😘', '💪'];
-const THROWS = ['🍅', '🍺', '🌹', '💋', '🥚', '🎯', '💩', '🍾'];
+const REACTIONS = ['😂', '😎', '😡', '😭', '👏', '🔥', '🤠', '🙏', '😱', '🤔', '😘', '💪', '🖕'];
+const THROWS = Object.keys(THROW_ART);
 let seenChat = 0, seenEmote = 0, unread = 0;
 let prevTrick = [], pendingFrom = {}, lastDealt = null, lastFlash = null, firstState = true, prevScores = null, pendingBelote = null;
 
@@ -54,6 +54,19 @@ const SCORING_HELP = {
 
 // ---------- Accueil ----------
 $('name').value = store.get('name') || '';
+let myAvatar = +store.get('avatar');
+if (!(myAvatar >= 0 && myAvatar < AVATARS.length)) { myAvatar = Math.floor(Math.random() * AVATARS.length); store.set('avatar', myAvatar); }
+function renderAvatarGrid() {
+  $('avGrid').innerHTML = AVATARS.map((a, i) => `<button class="avbtn ${i === myAvatar ? 'on' : ''}" data-av="${i}" aria-label="${esc(a.n)}">${avatarSVG(i, i === myAvatar ? 'happy' : null)}</button>`).join('');
+  $('avName').textContent = '· ' + AVATARS[myAvatar].n;
+}
+renderAvatarGrid();
+$('avGrid').onclick = e => {
+  const b = e.target.closest('.avbtn'); if (!b) return;
+  myAvatar = +b.dataset.av; store.set('avatar', myAvatar); renderAvatarGrid();
+  const el = $('avGrid').querySelector(`[data-av="${myAvatar}"]`);
+  if (el && !reduced) el.animate([{ transform: 'scale(.8) rotate(-8deg)' }, { transform: 'scale(1.2) rotate(6deg)' }, { transform: 'none' }], { duration: 450, easing: EASE });
+};
 const qp = new URLSearchParams(location.search).get('p');
 if (qp) $('code').value = qp.toUpperCase();
 function myName() {
@@ -63,13 +76,13 @@ function myName() {
 }
 $('btnCreate').onclick = async () => {
   const n = myName(); if (!n) return;
-  try { const r = await api('create', { name: n }); enter(r.code); } catch (e) { toast(e.message); }
+  try { const r = await api('create', { name: n, avatar: myAvatar }); enter(r.code); } catch (e) { toast(e.message); }
 };
 $('btnJoin').onclick = async () => {
   const n = myName(); if (!n) return;
   const c = $('code').value.trim().toUpperCase();
   if (c.length !== 4) return toast('Le code fait 4 caractères.');
-  try { const r = await api('join', { code: c, name: n }); enter(r.code); } catch (e) { toast(e.message); }
+  try { const r = await api('join', { code: c, name: n, avatar: myAvatar }); enter(r.code); } catch (e) { toast(e.message); }
 };
 $('code').addEventListener('keydown', e => { if (e.key === 'Enter') $('btnJoin').click(); });
 
@@ -82,7 +95,7 @@ function enter(c) {
   es.onmessage = ev => { errCount = 0; S = JSON.parse(ev.data); render(); };
   es.onerror = async () => {
     if (++errCount < 3) return;
-    try { await api('join', { code, name: store.get('name') || 'Joueur' }); errCount = 0; }
+    try { await api('join', { code, name: store.get('name') || 'Joueur', avatar: myAvatar }); errCount = 0; }
     catch (e) { if (/existe pas/.test(e.message)) { leave(); toast('Cette partie a expiré.'); } }
   };
 }
@@ -112,7 +125,7 @@ function renderLobby() {
     const p = S.players[i];
     let inner;
     if (p) {
-      inner = `<div class="av" style="--tc:${i % 2 === us() ? 'var(--us)' : 'var(--them)'}">${esc(p.name.slice(0, 1).toUpperCase())}</div>
+      inner = `<div class="av" style="--tc:${i % 2 === us() ? 'var(--us)' : 'var(--them)'}">${avatarSVG(p.avatar)}</div>
         <div class="nm">${esc(p.name)}${i === S.me ? ' (toi)' : ''}</div><div class="tm">${p.host ? 'Hôte · ' : ''}${p.bot ? 'Robot' : p.online ? 'Connecté' : 'Absent'}</div>`;
       if (S.host && i !== S.me) inner += `<button class="mini" data-kick="${i}">Retirer</button>`;
     } else {
@@ -179,7 +192,8 @@ function renderPlayers() {
     const off = p && !p.online && !p.bot;
     el.className = `pl p${rel(seat)} t${seat % 2 === us() ? 0 : 1} ${S.turn === seat ? 'turn' : ''} ${off ? 'off' : ''}`;
     setHTML(bub, bubbleFor(seat));
-    setHTML(av, esc((p ? p.name : '?').slice(0, 1).toUpperCase()) + (seat === S.dealer ? '<span class="dealer">D</span>' : ''));
+    const mood = av._moodUntil > Date.now() ? av._mood : null;
+    setHTML(av, (p ? avatarSVG(p.avatar, mood) : '') + (seat === S.dealer ? '<span class="dealer">D</span>' : ''));
     setHTML(nm, esc(p ? p.name : '—') + (rel(seat) === 0 ? ' (toi)' : ''));
     setHTML(meta, off ? 'absent' : S.beloteSeat === seat ? 'Belote ✓' : '');
     const n = rel(seat) === 0 ? 0 : S.counts[seat] || 0;
@@ -435,39 +449,195 @@ function showSay(seat, text) {
   el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
   clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 4000);
 }
-function fxEmoji(e, x, y) {
-  const s = document.createElement('span');
-  s.className = 'emo-fly'; s.textContent = e;
-  s.style.left = (x - 24) + 'px'; s.style.top = (y - 24) + 'px';
+// ---------- Effets : objets dessinés, particules, éclaboussures, humeurs ----------
+const rnd = (a, b) => a + Math.random() * (b - a);
+function fxEl(html, x, y, size = 48, cls = 'fxi') {
+  const s = document.createElement('div');
+  s.className = cls; s.innerHTML = html;
+  s.style.cssText = `left:${x - size / 2}px;top:${y - size / 2}px;width:${size}px;height:${size}px;font-size:${size * .8}px;line-height:${size}px`;
   $('fx').appendChild(s); return s;
 }
+const fxEmoji = (e, x, y, size) => fxEl(esc(e), x, y, size, 'emo-fly');
+// Gerbe de particules : SVG dessinés, points de couleur (#rrggbb) ou emojis (réactions)
+function burst(x, y, items, n, o = {}) {
+  const { spread = 70, up = 30, grav = 90, dur = 900, size = 22, spin = 200 } = o;
+  for (let i = 0; i < n; i++) {
+    const it = items[i % items.length];
+    let s;
+    if (it[0] === '#') {
+      s = document.createElement('i'); s.className = 'dot';
+      const d = rnd(size * .3, size * .55);
+      s.style.cssText = `left:${x - d / 2}px;top:${y - d / 2}px;width:${d}px;height:${d}px;background:${it}`;
+      $('fx').appendChild(s);
+    } else if (it[0] === '<') s = fxEl(it, x, y, rnd(size * .7, size * 1.2));
+    else s = fxEmoji(it, x, y, rnd(size * .8, size * 1.2));
+    const ang = rnd(0, Math.PI * 2), v = rnd(spread * .4, spread);
+    const dx = Math.cos(ang) * v, dy = Math.sin(ang) * v - up, r = rnd(-spin, spin);
+    s.animate([
+      { transform: 'translate(0,0) scale(.3)', opacity: 1 },
+      { transform: `translate(${dx * .6}px,${dy * .6}px) scale(1) rotate(${r / 2}deg)`, opacity: 1, offset: .4 },
+      { transform: `translate(${dx}px,${dy + grav}px) scale(.6) rotate(${r}deg)`, opacity: 0 },
+    ], { duration: dur * rnd(.8, 1.25), easing: 'cubic-bezier(.2,.7,.4,1)' }).onfinish = () => s.remove();
+  }
+}
+function blobPath(cx, cy, r) {
+  const n = 9; let d = '';
+  for (let i = 0; i <= n; i++) {
+    const a = i / n * Math.PI * 2, rr = r * (i % 2 ? rnd(.55, .75) : rnd(.9, 1.15));
+    const x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr;
+    d += i ? ` Q${(cx + Math.cos(a - Math.PI / n) * r * 1.25).toFixed(1)} ${(cy + Math.sin(a - Math.PI / n) * r * 1.25).toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)}` : `M${x.toFixed(1)} ${y.toFixed(1)}`;
+  }
+  return d + 'Z';
+}
+// Éclaboussure qui reste collée sur l'avatar et coule
+function splat(seat, color, inner, ms = 2300) {
+  const r = avatarRect(seat), d = document.createElement('div');
+  d.className = 'splat';
+  d.style.cssText = `left:${r.left - 12}px;top:${r.top - 12}px;width:${r.width + 24}px;height:${r.height + 24}px`;
+  const drips = [30, 44, 58, 70].map((x, k) => `<rect class="drip" x="${x + rnd(-3, 3)}" y="50" width="${rnd(4, 7)}" height="${rnd(18, 34)}" rx="3" fill="${color}" style="animation-delay:${k * 130}ms"/>`).join('');
+  d.innerHTML = `<svg viewBox="0 0 100 100">${drips}<path d="${blobPath(50, 46, 30)}" fill="${color}"/><path d="${blobPath(50, 46, 30)}" fill="url(#gS)"/>${inner ? `<path d="${blobPath(52, 46, 12)}" fill="${inner}"/>` : ''}<ellipse cx="40" cy="36" rx="7" ry="4" fill="#fff" opacity=".5"/></svg>`;
+  $('fx').appendChild(d);
+  d.animate([{ transform: 'scale(.2)', opacity: .6 }, { transform: 'scale(1.18)', opacity: 1, offset: .25 }, { transform: 'scale(1)' }], { duration: 380, easing: EASE });
+  setTimeout(() => d.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateY(14px)' }], { duration: 600, fill: 'forwards' }).onfinish = () => d.remove(), ms);
+}
+// Onomatopée façon BD
+function comic(seat, text, color, dx = 0) {
+  const c = center(avatarRect(seat));
+  const s = fxEl(`<b>${esc(text)}</b>`, c.x + dx, c.y - 46, 90, 'comic');
+  s.style.color = color;
+  s.animate([
+    { transform: 'scale(.2) rotate(-25deg)', opacity: 0 },
+    { transform: 'scale(1.35) rotate(-8deg)', opacity: 1, offset: .2 },
+    { transform: 'scale(1) rotate(-10deg)', opacity: 1, offset: .7 },
+    { transform: 'scale(.9) rotate(-10deg) translateY(-14px)', opacity: 0 },
+  ], { duration: 1300, easing: EASE }).onfinish = () => s.remove();
+}
+// Objet qui reste collé / planté sur l'avatar
+function sticker(seat, html, ox, oy, rot, size = 30, ms = 2400) {
+  const c = center(avatarRect(seat));
+  const s = fxEl(html, c.x + ox, c.y + oy, size);
+  s.style.transform = `rotate(${rot}deg)`;
+  s.animate([{ transform: `scale(2.4) rotate(${rot - 30}deg)`, opacity: 0 }, { transform: `scale(1) rotate(${rot}deg)`, opacity: 1 }], { duration: 320, easing: 'cubic-bezier(.34,1.56,.64,1)' });
+  setTimeout(() => s.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 500, fill: 'forwards' }).onfinish = () => s.remove(), ms);
+  return s;
+}
+function flies(seat, n, ms = 2400) {
+  const c = center(avatarRect(seat));
+  for (let k = 0; k < n; k++) {
+    const s = fxEl(FX_ART.fly(), c.x, c.y, 16), ph = k / n * 360, frames = [];
+    for (let t = 0; t <= 12; t++) { const a = (ph + t * 60 * (k % 2 ? 1 : -1)) * Math.PI / 180; frames.push({ transform: `translate(${Math.cos(a) * rnd(24, 34)}px,${Math.sin(a) * rnd(14, 22) - 24}px)` }); }
+    s.animate(frames, { duration: 1100, iterations: Math.ceil(ms / 1100) }).onfinish = () => s.remove();
+  }
+}
+function setMood(seat, mood, ms = 1800) {
+  const av = $('pl' + rel(seat)).querySelector('.av'), p = S.players[seat];
+  if (!av || !p) return;
+  av._mood = mood; av._moodUntil = Date.now() + ms;
+  setHTML(av, avatarSVG(p.avatar, mood) + (seat === S.dealer ? '<span class="dealer">D</span>' : ''));
+  clearTimeout(av._mt); av._mt = setTimeout(() => { if (S && S.phase !== 'lobby') renderPlayers(); }, ms + 20);
+}
+function shake(el, strong) {
+  if (!el) return;
+  const k = strong ? 10 : 6;
+  el.animate([{ transform: 'none' }, { transform: `translateX(${-k}px) rotate(-5deg)` }, { transform: `translateX(${k}px) rotate(4deg)` }, { transform: `translateX(${-k / 2}px)` }, { transform: 'none' }], { duration: 480, composite: 'add' });
+}
+const avEl = seat => $('pl' + rel(seat)).querySelector('.av');
+
+// Réactions (emojis au-dessus de sa propre tête)
+const REACT_FX = { '🔥': ['🔥', 6], '😂': ['drop', 6], '😭': ['drop', 9], '😡': ['💢', 4], '👏': ['spark', 7], '😘': ['heart', 6], '🤠': ['spark', 6], '💪': ['💥', 4], '😱': ['❗', 4], '🙏': ['spark', 5], '😎': ['spark', 4], '🤔': ['❓', 3], '🖕': ['💢', 5] };
+const REACT_MOOD = { '😂': 'happy', '😡': 'angry', '😘': 'love', '😭': 'hurt', '🤠': 'happy', '🖕': 'angry', '😎': 'happy', '👏': 'happy' };
 function popReaction(seat, e) {
   const c = center(avatarRect(seat));
-  const s = fxEmoji(e, c.x, c.y - 30);
+  const s = fxEmoji(e, c.x, c.y - 34, 52);
   s.animate([
-    { transform: 'scale(.2)', opacity: 0 },
-    { transform: 'scale(1.7) translateY(-10px)', opacity: 1, offset: 0.2 },
-    { transform: 'scale(1.3) translateY(-26px)', opacity: 1, offset: 0.75 },
-    { transform: 'scale(1.1) translateY(-60px)', opacity: 0 },
-  ], { duration: 1800, easing: EASE }).onfinish = () => s.remove();
+    { transform: 'scale(.2) rotate(-20deg)', opacity: 0 },
+    { transform: 'scale(1.6) rotate(8deg) translateY(-8px)', opacity: 1, offset: .18 },
+    { transform: 'scale(1.15) rotate(-4deg) translateY(-14px)', opacity: 1, offset: .35 },
+    { transform: 'scale(1.25) rotate(3deg) translateY(-22px)', opacity: 1, offset: .7 },
+    { transform: 'scale(1) translateY(-64px)', opacity: 0 },
+  ], { duration: 2000, easing: EASE }).onfinish = () => s.remove();
+  const fx = REACT_FX[e];
+  if (fx) {
+    const item = fx[0] === 'drop' ? FX_ART.drop('#7ac8ff') : fx[0] === 'spark' ? FX_ART.spark() : fx[0] === 'heart' ? FX_ART.heart() : fx[0];
+    setTimeout(() => burst(c.x, c.y - 40, [item], fx[1], { spread: 55, up: 40, grav: fx[0] === 'drop' ? 120 : 20, size: 18, dur: 1100, spin: fx[0] === 'drop' ? 0 : 200 }), 250);
+  }
+  if (REACT_MOOD[e]) setMood(seat, REACT_MOOD[e], 1900);
+  if (e === '😡' || e === '🖕' || e === '💪') shake(avEl(seat), e !== '💪');
 }
-function throwAt(from, to, e) {
-  const a = center(avatarRect(from)), b = center(avatarRect(to));
-  const dx = b.x - a.x, dy = b.y - a.y;
-  const s = fxEmoji(e, a.x, a.y);
-  s.animate([
-    { transform: 'translate(0,0) rotate(0) scale(.8)' },
-    { transform: `translate(${dx / 2}px,${dy / 2 - 90}px) rotate(380deg) scale(1.5)`, offset: 0.5 },
-    { transform: `translate(${dx}px,${dy}px) rotate(720deg) scale(1.1)` },
-  ], { duration: 850, easing: 'cubic-bezier(.45,.05,.55,.95)' }).onfinish = () => {
-    s.style.transform = `translate(${dx}px,${dy}px)`;
+
+// Ce qui se passe à l'impact, objet par objet. Retourne true si l'objet volant doit rester visible (il gère sa propre fin).
+const IMPACT = {
+  tomato: (t, c) => { splat(t, '#d62828'); burst(c.x, c.y, ['#d62828', '#ff4b4b', '#f2d27a'], 16, { spread: 80 }); comic(t, 'SPLASH!', '#ff4b4b'); },
+  egg: (t, c) => { splat(t, '#fffbe8', '#f5b800'); burst(c.x, c.y - 10, [FX_ART.shell()], 4, { spread: 60, up: 50, grav: 120, size: 22 }); burst(c.x, c.y, ['#f5b800', '#fffbe8'], 8, { spread: 50 }); comic(t, 'CRAC!', '#ffd23f'); },
+  poop: (t, c) => { splat(t, '#7a4a1f', '#5a3312'); flies(t, 3); burst(c.x, c.y, ['#7a4a1f', '#9a6a3a'], 8); comic(t, 'PLOF!', '#c8955a'); },
+  beer: (t, c) => { splat(t, '#e8a31acc'); burst(c.x, c.y - 10, [FX_ART.drop('#f2b52a'), FX_ART.drop('#ffe08a'), '#ffffff'], 18, { spread: 90, up: 60, spin: 0 }); comic(t, 'SPLOUCH!', '#ffd23f'); },
+  dart: (t, c, s) => { burst(c.x, c.y, [FX_ART.spark('#fff')], 5, { spread: 40, grav: 0, size: 14 }); comic(t, 'TCHAK!', '#fff', 20);
+    // la fléchette reste plantée et vibre
+    const k = s.animate([{ transform: `${s._end} rotate(0)` }, { transform: `${s._end} rotate(8deg)` }, { transform: `${s._end} rotate(-6deg)` }, { transform: `${s._end} rotate(3deg)` }, { transform: `${s._end} rotate(0)` }], { duration: 500, iterations: 2 });
+    k.onfinish = () => setTimeout(() => s.animate([{ opacity: 1, transform: s._end }, { opacity: 0, transform: s._end }], { duration: 400, fill: 'forwards' }).onfinish = () => s.remove(), 1200);
+    return true; },
+  rose: (t, c) => { burst(c.x, c.y - 10, [FX_ART.petal('#c8102e'), FX_ART.petal('#e8264a')], 12, { spread: 70, up: 50, grav: 80, dur: 1700, size: 16 }); burst(c.x, c.y - 20, [FX_ART.heart()], 4, { spread: 30, up: 70, grav: -40, dur: 1500, size: 16, spin: 20 }); },
+  kiss: (t, c) => { sticker(t, FX_ART.lips(), 12, 8, -18, 24); burst(c.x, c.y - 20, [FX_ART.heart(), FX_ART.heart('#ff7ab6')], 6, { spread: 35, up: 60, grav: -40, dur: 1400, size: 15, spin: 20 }); comic(t, 'SMACK!', '#ff7ab6'); },
+  champagne: (t, c, s) => {
+    // la bouteille tremble, le bouchon saute, la mousse gicle
+    s.animate([{ transform: `${s._end} rotate(-10deg)` }, { transform: `${s._end} rotate(10deg)` }], { duration: 90, iterations: 5, direction: 'alternate' }).onfinish = () => {
+      burst(c.x, c.y - 30, [FX_ART.cork()], 1, { spread: 10, up: 140, grav: 220, size: 18, dur: 1100 });
+      burst(c.x, c.y - 20, [FX_ART.drop('#fff6d0'), '#ffffff', FX_ART.drop('#f2c14e')], 16, { spread: 60, up: 90, grav: 140, spin: 0 });
+      burst(c.x, c.y, ['#e8264a', '#3fa9f5', '#f2c14e', '#7ed957', '#c77dff'], 26, { spread: 110, up: 60, grav: 120, dur: 1400 });
+      comic(t, 'POP!', '#f2c14e');
+      s.animate([{ opacity: 1, transform: s._end }, { opacity: 0, transform: `${s._end} translateY(20px)` }], { duration: 500, fill: 'forwards' }).onfinish = () => s.remove();
+    };
+    return true; },
+  finger: (t, c, s) => {
+    // la main surgit devant le visage et pompe
+    const big = sticker(t, THROW_ART.finger.svg, 0, -4, 0, 64, 1200);
+    big.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.25) translateY(-4px)' }, { transform: 'scale(1)' }], { duration: 260, iterations: 4, delay: 300 });
+    burst(c.x, c.y - 24, ['💢'], 4, { spread: 50, grav: 0, size: 18 }); comic(t, 'TIENS !', '#ff4b4b', 26); shake($('room'), true); s.remove(); return true; },
+  toy: (t, c, s) => {
+    // effet gélatine : il rebondit sur la tête en se tortillant
+    const bx = rnd(-60, 60), e0 = s._end;
     s.animate([
-      { transform: `translate(${dx}px,${dy}px) scale(1.1)`, opacity: 1 },
-      { transform: `translate(${dx}px,${dy}px) scale(2.6)`, opacity: 0.9, offset: 0.3 },
-      { transform: `translate(${dx}px,${dy + 20}px) scale(2.2)`, opacity: 0 },
-    ], { duration: 900, easing: EASE }).onfinish = () => s.remove();
-    const av = $('pl' + rel(to)).querySelector('.av');
+      { transform: `${e0} rotate(0) scale(1.1,1)` },
+      { transform: `${e0} scaleX(1.35) scaleY(.7)`, offset: .12 },
+      { transform: `translate(${s._dx + bx * .4}px,${s._dy - 80}px) rotate(${bx * 3}deg) scale(.85,1.25)`, offset: .45 },
+      { transform: `translate(${s._dx + bx * .7}px,${s._dy - 40}px) rotate(${bx * 5}deg) scale(1.15,.9)`, offset: .65 },
+      { transform: `translate(${s._dx + bx}px,${s._dy + 60}px) rotate(${bx * 7}deg) scale(1)`, opacity: 0 },
+    ], { duration: 1200, easing: 'cubic-bezier(.3,.6,.5,1)' }).onfinish = () => s.remove();
+    comic(t, 'BOING!', '#c77dff'); shake(avEl(t), true); return true; },
+  peach: (t, c, s) => {
+    const bx = rnd(-60, 60);
+    s.animate([
+      { transform: `${s._end} scale(1.3,.8)` },
+      { transform: `translate(${s._dx + bx * .5}px,${s._dy - 70}px) rotate(${bx * 3}deg)`, offset: .45 },
+      { transform: `translate(${s._dx + bx}px,${s._dy + 60}px) rotate(${bx * 6}deg)`, opacity: 0 },
+    ], { duration: 900, easing: 'cubic-bezier(.3,.6,.5,1)' }).onfinish = () => s.remove();
+    burst(c.x, c.y, ['#ffb07c', '#ff9a6a'], 8, { spread: 50 }); comic(t, 'PAF!', '#ff9a6a'); shake(avEl(t), true); return true; },
+};
+const HIT_MOOD = { rose: 'love', kiss: 'love', finger: 'angry', champagne: 'happy' };
+function throwAt(from, to, id) {
+  const art = THROW_ART[id]; if (!art) return;
+  const a = center(avatarRect(from)), b = center(avatarRect(to));
+  const dx = b.x - a.x, dy = b.y - a.y, lift = Math.min(150, 60 + Math.hypot(dx, dy) * .28);
+  const s = fxEl(art.svg, a.x, a.y, 50, 'throw');
+  const spin = { rose: 40, kiss: 20, finger: 0, dart: 0, champagne: 360 }[id] ?? 720;
+  const aim = id === 'dart' ? Math.atan2(dy, dx) * 180 / Math.PI + 125 : 0;
+  const frames = [];
+  for (let k = 0; k <= 12; k++) {
+    const t = k / 12, y = dy * t - lift * 4 * t * (1 - t);
+    frames.push({ transform: `translate(${dx * t}px,${y}px) rotate(${aim + spin * t}deg) scale(${.7 + Math.sin(t * Math.PI) * .75})` });
+  }
+  s._dx = dx; s._dy = dy; s._end = `translate(${dx}px,${dy}px)` + (aim ? ` rotate(${aim}deg)` : '');
+  setMood(from, 'happy', 900);
+  s.animate(frames, { duration: 850, easing: 'cubic-bezier(.35,.1,.6,1)' }).onfinish = () => {
+    s.style.transform = s._end;
+    const av = avEl(to);
     av.classList.remove('hit'); void av.offsetWidth; av.classList.add('hit');
+    setMood(to, HIT_MOOD[id] || 'hurt', 2100);
+    const keep = (IMPACT[id] || (() => {}))(to, b, s);
+    if (!keep) s.animate([
+      { transform: `${s._end} scale(1.2)`, opacity: 1 },
+      { transform: `${s._end} scale(2.4)`, opacity: 0 },
+    ], { duration: 300, easing: EASE }).onfinish = () => s.remove();
   };
 }
 
@@ -486,7 +656,7 @@ function openChat() {
 }
 function refreshChat() {
   const list = $('chatList'); if (!list) return;
-  const html = S.chat.length ? S.chat.map(m => `<div class="msg ${m.seat === S.me ? 'me' : ''} t${m.seat % 2 === us() ? 0 : 1}"><b>${esc(pname(m.seat))}</b><span>${esc(m.text)}</span></div>`).join('')
+  const html = S.chat.length ? S.chat.map(m => `<div class="msg ${m.seat === S.me ? 'me' : ''} t${m.seat % 2 === us() ? 0 : 1}"><i class="mav">${S.players[m.seat] ? avatarSVG(S.players[m.seat].avatar) : ''}</i><div><b>${esc(pname(m.seat))}</b><span>${esc(m.text)}</span></div></div>`).join('')
     : '<p class="hint">Aucun message pour l\'instant. Lance la discussion !</p>';
   if (setHTML(list, html)) list.scrollTop = list.scrollHeight;
 }
@@ -496,7 +666,7 @@ function openEmo(target) {
     html = `<h2>Réagir</h2><div class="emogrid">${REACTIONS.map(e => `<button class="emobtn" data-emo="${e}">${e}</button>`).join('')}</div>
       <div class="kicker">Lancer quelque chose sur…</div><div class="targets">${[1, 2, 3].map(r => { const seat = (S.me + r) % 4; return S.players[seat] ? `<button class="btn" data-target="${seat}">${esc(pname(seat))}</button>` : ''; }).join('')}</div>`;
   } else {
-    html = `<h2>Lancer sur ${esc(pname(target))}</h2><div class="emogrid">${THROWS.map(e => `<button class="emobtn" data-throw="${e}" data-to="${target}">${e}</button>`).join('')}</div>`;
+    html = `<h2>Lancer sur ${esc(pname(target))}</h2><div class="emogrid throws">${THROWS.map(id => `<button class="emobtn art" data-throw="${id}" data-to="${target}" aria-label="${esc(THROW_ART[id].n)}">${THROW_ART[id].svg}<small>${esc(THROW_ART[id].n)}</small></button>`).join('')}</div>`;
   }
   openModal(html + '<button class="btn ghost" data-m="close">Fermer</button>', 'emo');
 }
@@ -521,6 +691,6 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').cat
 
 // Reprise automatique de la dernière partie
 const saved = qp || store.get('room');
-if (saved && store.get('name')) api('join', { code: saved, name: store.get('name') }).then(r => enter(r.code)).catch(() => { store.set('room', null); show('home'); });
+if (saved && store.get('name')) api('join', { code: saved, name: store.get('name'), avatar: myAvatar }).then(r => enter(r.code)).catch(() => { store.set('room', null); show('home'); });
 else show('home');
 }
