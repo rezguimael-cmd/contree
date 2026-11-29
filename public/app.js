@@ -565,36 +565,163 @@ function popReaction(seat, e) {
   if (e === '😡' || e === '🖕' || e === '💪') shake(avEl(seat), e !== '💪');
 }
 
-// Ce qui se passe à l'impact, objet par objet. Retourne true si l'objet volant doit rester visible (il gère sa propre fin).
+// ---------- Calque posé exactement sur le visage d'un joueur ----------
+// .clip = découpé au rond de l'avatar (ce qui est « sur » le visage), .free = peut déborder (coulures, objets plantés)
+function faceLayer(seat, ms) {
+  const r = avatarRect(seat), d = document.createElement('div');
+  d.className = 'face-fx';
+  d.style.cssText = `left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px`;
+  d.innerHTML = '<div class="clip"></div><div class="free"></div>';
+  $('fx').appendChild(d);
+  setTimeout(() => d.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 700, fill: 'forwards' }).onfinish = () => d.remove(), ms);
+  return { d, clip: d.firstChild, free: d.lastChild, r };
+}
+const layerSVG = (el, inner) => { el.insertAdjacentHTML('beforeend', `<svg viewBox="0 0 100 100" preserveAspectRatio="none">${inner}</svg>`); return el.lastChild; };
+function anim(el, frames, opt) { return el ? el.animate(frames, opt) : null; }
+// Goutte qui se détache et tombe
+function dripDrops(free, color, n, x0 = 30, x1 = 70, delay = 600) {
+  for (let k = 0; k < n; k++) {
+    const g = layerSVG(free, `<path d="M50 10 Q66 40 62 56 Q58 70 50 70 Q42 70 38 56 Q34 40 50 10Z" fill="${color}"/><ellipse cx="46" cy="50" rx="3" ry="7" fill="#fff" opacity=".45"/>`);
+    const x = rnd(x0, x1);
+    g.setAttribute('style', `position:absolute;left:${x - 5}%;top:72%;width:10%;height:14%;overflow:visible`);
+    anim(g, [{ transform: 'translateY(0) scale(.4)', opacity: 0 }, { transform: 'translateY(0) scale(1)', opacity: 1, offset: .3 }, { transform: 'translateY(260%) scale(1,1.3)', opacity: 0 }],
+      { duration: 900, delay: delay + k * rnd(250, 450), easing: 'cubic-bezier(.5,0,1,1)', fill: 'backwards' });
+  }
+}
+// La tête encaisse : recul dans le sens du tir, écrasement, retour
+function knock(seat, vx, vy, strong) {
+  const av = avEl(seat); if (!av) return;
+  const n = Math.hypot(vx, vy) || 1, k = strong ? 12 : 8;
+  const x = vx / n * k, y = vy / n * k;
+  av.animate([
+    { transform: 'none' },
+    { transform: `translate(${x}px,${y}px) rotate(${x * 1.4}deg) scale(1.12,.84)`, offset: .18 },
+    { transform: `translate(${-x * .4}px,${-y * .4}px) rotate(${-x * .6}deg) scale(.95,1.06)`, offset: .45 },
+    { transform: `translate(${x * .15}px,${y * .15}px) rotate(${x * .2}deg)`, offset: .7 },
+    { transform: 'none' },
+  ], { duration: 650, easing: 'ease-out', composite: 'add' });
+}
+// Étoiles qui tournent autour de la tête (sonné)
+function dizzy(seat, ms = 2200) {
+  const { free } = faceLayer(seat, ms);
+  for (let k = 0; k < 3; k++) {
+    const st = layerSVG(free, '<path d="M50 4 L60 38 L96 40 L66 60 L78 96 L50 74 L22 96 L34 60 L4 40 L40 38Z" fill="#ffe27a" stroke="#8a5a10" stroke-width="5"/>');
+    st.setAttribute('style', 'position:absolute;left:40%;top:-6%;width:22%;height:22%;overflow:visible');
+    const fr = [];
+    for (let t = 0; t <= 8; t++) { const a = (k * 120 + t * 45) * Math.PI / 180; fr.push({ transform: `translate(${Math.cos(a) * 150}%,${Math.sin(a) * 45}%) scale(${.8 + Math.sin(a) * .25})` }); }
+    st.animate(fr, { duration: 900, iterations: Math.ceil(ms / 900) });
+  }
+}
+
 const IMPACT = {
-  tomato: (t, c) => { splat(t, '#d62828'); burst(c.x, c.y, ['#d62828', '#ff4b4b', '#f2d27a'], 16, { spread: 80 }); comic(t, 'SPLASH!', '#ff4b4b'); },
-  egg: (t, c) => { splat(t, '#fffbe8', '#f5b800'); burst(c.x, c.y - 10, [FX_ART.shell()], 4, { spread: 60, up: 50, grav: 120, size: 22 }); burst(c.x, c.y, ['#f5b800', '#fffbe8'], 8, { spread: 50 }); comic(t, 'CRAC!', '#ffd23f'); },
-  poop: (t, c) => { splat(t, '#7a4a1f', '#5a3312'); flies(t, 3); burst(c.x, c.y, ['#7a4a1f', '#9a6a3a'], 8); comic(t, 'PLOF!', '#c8955a'); },
-  beer: (t, c) => { splat(t, '#e8a31acc'); burst(c.x, c.y - 10, [FX_ART.drop('#f2b52a'), FX_ART.drop('#ffe08a'), '#ffffff'], 18, { spread: 90, up: 60, spin: 0 }); comic(t, 'SPLOUCH!', '#ffd23f'); },
-  dart: (t, c, s) => { burst(c.x, c.y, [FX_ART.spark('#fff')], 5, { spread: 40, grav: 0, size: 14 }); comic(t, 'TCHAK!', '#fff', 20);
-    // la fléchette reste plantée et vibre
-    const k = s.animate([{ transform: `${s._end} rotate(0)` }, { transform: `${s._end} rotate(8deg)` }, { transform: `${s._end} rotate(-6deg)` }, { transform: `${s._end} rotate(3deg)` }, { transform: `${s._end} rotate(0)` }], { duration: 500, iterations: 2 });
-    k.onfinish = () => setTimeout(() => s.animate([{ opacity: 1, transform: s._end }, { opacity: 0, transform: s._end }], { duration: 400, fill: 'forwards' }).onfinish = () => s.remove(), 1200);
-    return true; },
-  rose: (t, c) => { burst(c.x, c.y - 10, [FX_ART.petal('#c8102e'), FX_ART.petal('#e8264a')], 12, { spread: 70, up: 50, grav: 80, dur: 1700, size: 16 }); burst(c.x, c.y - 20, [FX_ART.heart()], 4, { spread: 30, up: 70, grav: -40, dur: 1500, size: 16, spin: 20 }); },
-  kiss: (t, c) => { sticker(t, FX_ART.lips(), 12, 8, -18, 24); burst(c.x, c.y - 20, [FX_ART.heart(), FX_ART.heart('#ff7ab6')], 6, { spread: 35, up: 60, grav: -40, dur: 1400, size: 15, spin: 20 }); comic(t, 'SMACK!', '#ff7ab6'); },
+  tomato: (t, c, s) => {
+    s.remove();
+    const L = faceLayer(t, 3600);
+    // pulpe écrasée sur le visage, avec pépins, qui glisse lentement
+    const pulp = layerSVG(L.clip, `<g><path d="${blobPath(50, 50, 30)}" fill="#c81e1e"/><path d="${blobPath(50, 50, 30)}" fill="url(#gS)"/><path d="${blobPath(50, 50, 17)}" fill="#e8463a"/>` +
+      Array.from({ length: 9 }, () => `<ellipse cx="${rnd(34, 66)}" cy="${rnd(36, 64)}" rx="1.8" ry="1.1" fill="#f6d77a" transform="rotate(${rnd(0, 180)})"/>`).join('') +
+      `<path d="M30 62 Q34 84 38 96 L44 96 Q40 80 42 62Z M56 64 Q60 86 58 98 L64 98 Q66 84 62 64Z" fill="#c81e1e"/><ellipse cx="40" cy="40" rx="7" ry="4" fill="#fff" opacity=".5"/></g>`);
+    pulp.style.cssText = 'position:absolute;inset:0;width:100%;height:100%';
+    anim(pulp, [{ transform: 'scale(.3)', opacity: .7 }, { transform: 'scale(1.15,.9)', opacity: 1, offset: .08 }, { transform: 'scale(1)', offset: .15 }, { transform: 'translateY(16%) scaleY(1.12)' }], { duration: 3200, easing: 'ease-in', fill: 'forwards' });
+    const peel = layerSVG(L.free, '<path d="M20 40 Q50 10 80 40 Q70 60 50 56 Q30 60 20 40Z" fill="#d62828"/><path d="M50 30 l-8 -8 l3 9 l-10 0 l9 5 l-5 7 l11 -5 l11 5 l-5 -7 l9 -5 l-10 0 l3 -9Z" fill="#2f8a3a"/>');
+    peel.setAttribute('style', 'position:absolute;left:55%;top:5%;width:40%;height:40%;overflow:visible');
+    anim(peel, [{ transform: 'translate(0,0) rotate(0)', opacity: 1 }, { transform: 'translate(40%,-40%) rotate(60deg)', offset: .3 }, { transform: 'translate(90%,250%) rotate(220deg)', opacity: 0 }], { duration: 1400, easing: 'cubic-bezier(.3,0,.8,1)', fill: 'forwards' });
+    dripDrops(L.free, '#c81e1e', 4);
+    burst(c.x, c.y, ['#d62828', '#ff4b4b', '#f6d77a'], 14, { spread: 80 });
+    comic(t, 'SPLASH!', '#ff4b4b');
+  },
+  egg: (t, c, s) => {
+    s.remove();
+    const L = faceLayer(t, 3800);
+    // coquille qui éclate sur le front, le jaune coule du front au menton
+    burst(c.x, c.y - L.r.height * .35, [FX_ART.shell()], 5, { spread: 55, up: 60, grav: 130, size: 20 });
+    const yolk = layerSVG(L.clip, `<path d="${blobPath(50, 30, 20)}" fill="#fff8e6" opacity=".85"/><circle cx="50" cy="30" r="10" fill="#f5a800"/><circle cx="50" cy="30" r="10" fill="url(#gS)"/><ellipse cx="46" cy="26" rx="3.5" ry="2" fill="#fff" opacity=".7"/>`);
+    yolk.style.cssText = 'position:absolute;inset:0;width:100%;height:100%';
+    anim(yolk, [{ transform: 'translateY(-30%) scale(.4)' }, { transform: 'translateY(0) scale(1.1,.9)', offset: .08 }, { transform: 'translateY(4%) scaleY(1.1)', offset: .3 }, { transform: 'translateY(40%) scaleY(1.5)' }], { duration: 3300, easing: 'ease-in', fill: 'forwards' });
+    const trail = layerSVG(L.clip, '<rect x="44" y="30" width="12" height="60" rx="6" fill="#f5c400" opacity=".55"/>');
+    trail.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;transform-origin:50% 30%';
+    anim(trail, [{ transform: 'scaleY(0)' }, { transform: 'scaleY(0)', offset: .25 }, { transform: 'scaleY(1)' }], { duration: 3300, fill: 'forwards' });
+    dripDrops(L.free, '#f5b800', 3, 42, 58, 1800);
+    comic(t, 'CRAC!', '#ffd23f');
+  },
+  poop: (t, c, s) => {
+    // il atterrit sur le crâne, reste posé avec les mouches, puis glisse sur le visage
+    const r = avatarRect(t), top = s._dy - r.height * .48;
+    s.animate([
+      { transform: `${s._end} scale(1.3,.6)` },
+      { transform: `translate(${s._dx}px,${top}px) scale(1.25,.75)`, offset: .06 },
+      { transform: `translate(${s._dx}px,${top}px) scale(.95,1.08)`, offset: .12 },
+      { transform: `translate(${s._dx}px,${top}px) scale(1)`, offset: .45 },
+      { transform: `translate(${s._dx}px,${s._dy - r.height * .05}px) scale(1.15,.85) rotate(-6deg)`, offset: .78 },
+      { transform: `translate(${s._dx}px,${s._dy + r.height * .7}px) scale(1,.8) rotate(-20deg)`, opacity: 0 },
+    ], { duration: 3400, easing: 'ease-in-out' }).onfinish = () => s.remove();
+    flies(t, 3, 3400);
+    const L = faceLayer(t, 4200);
+    const smear = layerSVG(L.clip, `<path d="M28 0 Q50 8 72 0 L74 70 Q62 80 56 72 Q50 86 44 72 Q36 82 26 70Z" fill="#6a3a14" opacity=".9"/><path d="M28 0 Q50 8 72 0 L74 70 Q62 80 56 72 Q50 86 44 72 Q36 82 26 70Z" fill="url(#gS)"/><path d="M38 10 Q40 40 36 60" stroke="#a06a3a" stroke-width="3" fill="none" opacity=".6"/>`);
+    smear.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;transform-origin:50% 0';
+    anim(smear, [{ transform: 'scaleY(0)' }, { transform: 'scaleY(0)', offset: .4 }, { transform: 'scaleY(.35)', offset: .6 }, { transform: 'scaleY(1)' }], { duration: 2700, fill: 'forwards' });
+    dripDrops(L.free, '#6a3a14', 3, 36, 64, 2400);
+    comic(t, 'PLOF!', '#c8955a');
+    return true;
+  },
+  beer: (t, c, s) => {
+    s.animate([{ transform: `${s._end} rotate(0)` }, { transform: `${s._end} rotate(-120deg) translateY(-10px)`, offset: .4 }, { transform: `${s._end} rotate(-140deg) translateY(30px)`, opacity: 0 }], { duration: 700 }).onfinish = () => s.remove();
+    const L = faceLayer(t, 3400);
+    const wet = layerSVG(L.clip, `<rect width="100" height="100" fill="#e8a31a" opacity=".38"/>` + Array.from({ length: 7 }, () => `<circle cx="${rnd(25, 75)}" cy="${rnd(20, 50)}" r="${rnd(4, 9)}" fill="#fffaf0" opacity=".9"/>`).join('') +
+      Array.from({ length: 8 }, () => { const x = rnd(22, 78); return `<path d="M${x} ${rnd(35, 55)} q2 ${rnd(15, 30)} 0 ${rnd(30, 45)}" stroke="#f2b52a" stroke-width="2.5" opacity=".8" fill="none"/>`; }).join(''));
+    wet.style.cssText = 'position:absolute;inset:0;width:100%;height:100%';
+    anim(wet, [{ transform: 'translateY(-60%)', opacity: 0 }, { transform: 'translateY(0)', opacity: 1, offset: .12 }, { transform: 'translateY(8%)' }], { duration: 3000, fill: 'forwards' });
+    dripDrops(L.free, '#f2b52a', 6, 25, 75, 500);
+    burst(c.x, c.y - 10, [FX_ART.drop('#f2b52a'), FX_ART.drop('#ffe08a'), '#ffffff'], 16, { spread: 90, up: 60, spin: 0 });
+    comic(t, 'SPLOUCH!', '#ffd23f');
+    return true;
+  },
+  dart: (t, c, s) => {
+    burst(c.x, c.y - 14, [FX_ART.spark('#fff')], 5, { spread: 40, grav: 0, size: 14 }); comic(t, 'TCHAK!', '#fff', 20);
+    const k = s.animate([{ transform: `${s._end} rotate(0)` }, { transform: `${s._end} rotate(9deg)` }, { transform: `${s._end} rotate(-7deg)` }, { transform: `${s._end} rotate(4deg)` }, { transform: `${s._end} rotate(0)` }], { duration: 450, iterations: 3 });
+    k.onfinish = () => setTimeout(() => s.animate([{ opacity: 1, transform: s._end }, { opacity: 0, transform: s._end }], { duration: 400, fill: 'forwards' }).onfinish = () => s.remove(), 1000);
+    return true;
+  },
+  rose: (t, c, s) => {
+    // la rose finit entre les dents
+    const r = avatarRect(t);
+    s.animate([{ transform: `${s._end} rotate(0) scale(1)` }, { transform: `translate(${s._dx + r.width * .05}px,${s._dy + r.height * .18}px) rotate(-70deg) scale(.75)`, offset: .15 }, { transform: `translate(${s._dx + r.width * .05}px,${s._dy + r.height * .18}px) rotate(-70deg) scale(.75)`, offset: .9 }, { transform: `translate(${s._dx + r.width * .05}px,${s._dy + r.height * .5}px) rotate(-90deg) scale(.7)`, opacity: 0 }],
+      { duration: 3000, easing: 'ease-out' }).onfinish = () => s.remove();
+    burst(c.x, c.y - 10, [FX_ART.petal('#c8102e'), FX_ART.petal('#e8264a')], 10, { spread: 70, up: 50, grav: 80, dur: 1700, size: 15 });
+    burst(c.x, c.y - 20, [FX_ART.heart()], 5, { spread: 30, up: 70, grav: -40, dur: 1600, size: 15, spin: 20 });
+    return true;
+  },
+  kiss: (t, c, s) => {
+    s.remove();
+    const L = faceLayer(t, 3400);
+    const mark = layerSVG(L.clip, '<g transform="translate(66 64) rotate(-20) scale(.24) translate(-50 -50)" opacity=".9">' + THROW_ART.kiss.svg.replace(/^<svg[^>]*>|<\/svg>$/g, '') + '</g>');
+    mark.style.cssText = 'position:absolute;inset:0;width:100%;height:100%';
+    anim(mark, [{ transform: 'scale(1.6)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: 300, easing: 'cubic-bezier(.34,1.56,.64,1)' });
+    burst(c.x, c.y - 20, [FX_ART.heart(), FX_ART.heart('#ff7ab6')], 6, { spread: 35, up: 60, grav: -40, dur: 1400, size: 15, spin: 20 });
+    comic(t, 'SMACK!', '#ff7ab6');
+    return true;
+  },
   champagne: (t, c, s) => {
-    // la bouteille tremble, le bouchon saute, la mousse gicle
     s.animate([{ transform: `${s._end} rotate(-10deg)` }, { transform: `${s._end} rotate(10deg)` }], { duration: 90, iterations: 5, direction: 'alternate' }).onfinish = () => {
       burst(c.x, c.y - 30, [FX_ART.cork()], 1, { spread: 10, up: 140, grav: 220, size: 18, dur: 1100 });
-      burst(c.x, c.y - 20, [FX_ART.drop('#fff6d0'), '#ffffff', FX_ART.drop('#f2c14e')], 16, { spread: 60, up: 90, grav: 140, spin: 0 });
+      const L = faceLayer(t, 3000);
+      const foam = layerSVG(L.clip, Array.from({ length: 14 }, () => `<circle cx="${rnd(18, 82)}" cy="${rnd(15, 75)}" r="${rnd(4, 10)}" fill="#fffbe8" opacity="${rnd(.7, .95)}"/>`).join(''));
+      foam.style.cssText = 'position:absolute;inset:0;width:100%;height:100%';
+      anim(foam, [{ transform: 'scale(.2)', opacity: 0 }, { transform: 'scale(1.1)', opacity: 1, offset: .15 }, { transform: 'translateY(10%)' }], { duration: 2600, fill: 'forwards' });
+      dripDrops(L.free, '#fff6d0', 4);
       burst(c.x, c.y, ['#e8264a', '#3fa9f5', '#f2c14e', '#7ed957', '#c77dff'], 26, { spread: 110, up: 60, grav: 120, dur: 1400 });
       comic(t, 'POP!', '#f2c14e');
       s.animate([{ opacity: 1, transform: s._end }, { opacity: 0, transform: `${s._end} translateY(20px)` }], { duration: 500, fill: 'forwards' }).onfinish = () => s.remove();
     };
-    return true; },
+    return true;
+  },
   finger: (t, c, s) => {
-    // la main surgit devant le visage et pompe
-    const big = sticker(t, THROW_ART.finger.svg, 0, -4, 0, 64, 1200);
+    const big = sticker(t, THROW_ART.finger.svg, 0, -4, 0, 70, 1300);
     big.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.25) translateY(-4px)' }, { transform: 'scale(1)' }], { duration: 260, iterations: 4, delay: 300 });
-    burst(c.x, c.y - 24, ['💢'], 4, { spread: 50, grav: 0, size: 18 }); comic(t, 'TIENS !', '#ff4b4b', 26); shake($('room'), true); s.remove(); return true; },
+    burst(c.x, c.y - 24, ['💢'], 4, { spread: 50, grav: 0, size: 18 }); comic(t, 'TIENS !', '#ff4b4b', 26); shake($('room'), true); s.remove(); return true;
+  },
   toy: (t, c, s) => {
-    // effet gélatine : il rebondit sur la tête en se tortillant
+    // rebond façon gélatine, puis une bosse pousse sur le front et le joueur est sonné
     const bx = rnd(-60, 60), e0 = s._end;
     s.animate([
       { transform: `${e0} rotate(0) scale(1.1,1)` },
@@ -603,7 +730,13 @@ const IMPACT = {
       { transform: `translate(${s._dx + bx * .7}px,${s._dy - 40}px) rotate(${bx * 5}deg) scale(1.15,.9)`, offset: .65 },
       { transform: `translate(${s._dx + bx}px,${s._dy + 60}px) rotate(${bx * 7}deg) scale(1)`, opacity: 0 },
     ], { duration: 1200, easing: 'cubic-bezier(.3,.6,.5,1)' }).onfinish = () => s.remove();
-    comic(t, 'BOING!', '#c77dff'); shake(avEl(t), true); return true; },
+    const L = faceLayer(t, 2800);
+    const bump = layerSVG(L.free, '<ellipse cx="50" cy="50" rx="40" ry="34" fill="#e8846a"/><ellipse cx="50" cy="50" rx="40" ry="34" fill="url(#gS)"/><ellipse cx="38" cy="36" rx="12" ry="8" fill="#fff" opacity=".55"/>');
+    bump.setAttribute('style', 'position:absolute;left:38%;top:20%;width:24%;height:22%;overflow:visible;transform-origin:50% 100%');
+    anim(bump, [{ transform: 'scale(0)' }, { transform: 'scale(1.4)', offset: .2 }, { transform: 'scale(1)', offset: .35 }, { transform: 'scale(1.1)' }], { duration: 2400, easing: 'ease-out', fill: 'forwards' });
+    dizzy(t, 2400);
+    comic(t, 'BOING!', '#c77dff'); return true;
+  },
   peach: (t, c, s) => {
     const bx = rnd(-60, 60);
     s.animate([
@@ -611,30 +744,44 @@ const IMPACT = {
       { transform: `translate(${s._dx + bx * .5}px,${s._dy - 70}px) rotate(${bx * 3}deg)`, offset: .45 },
       { transform: `translate(${s._dx + bx}px,${s._dy + 60}px) rotate(${bx * 6}deg)`, opacity: 0 },
     ], { duration: 900, easing: 'cubic-bezier(.3,.6,.5,1)' }).onfinish = () => s.remove();
-    burst(c.x, c.y, ['#ffb07c', '#ff9a6a'], 8, { spread: 50 }); comic(t, 'PAF!', '#ff9a6a'); shake(avEl(t), true); return true; },
+    const L = faceLayer(t, 2600);
+    const red = layerSVG(L.clip, '<ellipse cx="30" cy="62" rx="14" ry="10" fill="#ff3b3b" opacity=".45"/><ellipse cx="70" cy="62" rx="14" ry="10" fill="#ff3b3b" opacity=".45"/>');
+    red.style.cssText = 'position:absolute;inset:0;width:100%;height:100%';
+    burst(c.x, c.y, ['#ffb07c', '#ff9a6a'], 8, { spread: 50 }); comic(t, 'PAF!', '#ff9a6a'); return true;
+  },
 };
 const HIT_MOOD = { rose: 'love', kiss: 'love', finger: 'angry', champagne: 'happy' };
+const STRONG = { toy: 1, peach: 1, egg: 1, tomato: 1, poop: 1 };
 function throwAt(from, to, id) {
   const art = THROW_ART[id]; if (!art) return;
   const a = center(avatarRect(from)), b = center(avatarRect(to));
-  const dx = b.x - a.x, dy = b.y - a.y, lift = Math.min(150, 60 + Math.hypot(dx, dy) * .28);
-  const s = fxEl(art.svg, a.x, a.y, 50, 'throw');
-  const spin = { rose: 40, kiss: 20, finger: 0, dart: 0, champagne: 360 }[id] ?? 720;
+  const dx = b.x - a.x, dy = b.y - a.y, lift = Math.min(160, 70 + Math.hypot(dx, dy) * .3);
+  const spin = { rose: 40, kiss: 20, finger: 0, dart: 0, champagne: 360, beer: 30 }[id] ?? 720;
   const aim = id === 'dart' ? Math.atan2(dy, dx) * 180 / Math.PI + 125 : 0;
-  const frames = [];
-  for (let k = 0; k <= 12; k++) {
-    const t = k / 12, y = dy * t - lift * 4 * t * (1 - t);
-    frames.push({ transform: `translate(${dx * t}px,${y}px) rotate(${aim + spin * t}deg) scale(${.7 + Math.sin(t * Math.PI) * .75})` });
+  const frames = [], shadowFrames = [];
+  for (let k = 0; k <= 14; k++) {
+    const t = k / 14, h = lift * 4 * t * (1 - t);
+    frames.push({ transform: `translate(${dx * t}px,${dy * t - h}px) rotate(${aim + spin * t}deg) scale(${.75 + Math.sin(t * Math.PI) * .8})` });
+    shadowFrames.push({ transform: `translate(${dx * t}px,${dy * t + 26}px) scale(${1 - h / lift * .55})`, opacity: .45 - h / lift * .3 });
   }
+  const dur = 880, ease = 'cubic-bezier(.35,.1,.6,1)';
+  // ombre portée sur la table, qui rétrécit quand l'objet monte
+  const sh = fxEl('', a.x, a.y, 44, 'tshadow');
+  sh.animate(shadowFrames, { duration: dur, easing: ease }).onfinish = () => sh.remove();
+  // traînée de mouvement
+  for (const [delay, op] of [[45, .32], [90, .16]]) {
+    const g = fxEl(art.svg, a.x, a.y, 50, 'throw ghost');
+    g.animate(frames.map(f => ({ ...f, opacity: op })), { duration: dur, delay, easing: ease, fill: 'backwards' }).onfinish = () => g.remove();
+  }
+  const s = fxEl(art.svg, a.x, a.y, 50, 'throw');
   s._dx = dx; s._dy = dy; s._end = `translate(${dx}px,${dy}px)` + (aim ? ` rotate(${aim}deg)` : '');
   setMood(from, 'happy', 900);
-  s.animate(frames, { duration: 850, easing: 'cubic-bezier(.35,.1,.6,1)' }).onfinish = () => {
+  s.animate(frames, { duration: dur, easing: ease }).onfinish = () => {
     s.style.transform = s._end;
-    const av = avEl(to);
-    av.classList.remove('hit'); void av.offsetWidth; av.classList.add('hit');
-    setMood(to, HIT_MOOD[id] || 'hurt', 2100);
+    knock(to, dx, dy, !!STRONG[id]);
+    setMood(to, HIT_MOOD[id] || 'hurt', 2600);
     const keep = (IMPACT[id] || (() => {}))(to, b, s);
-    if (!keep) s.animate([
+    if (!keep && s.isConnected) s.animate([
       { transform: `${s._end} scale(1.2)`, opacity: 1 },
       { transform: `${s._end} scale(2.4)`, opacity: 0 },
     ], { duration: 300, easing: EASE }).onfinish = () => s.remove();

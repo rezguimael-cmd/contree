@@ -46,7 +46,7 @@ function json(res, code, obj) {
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let b = '';
-    req.on('data', d => { b += d; if (b.length > 1e4) { reject(new Error('trop gros')); req.destroy(); } });
+    req.on('data', d => { b += d; if (b.length > 1e5) { reject(new Error('trop gros')); req.destroy(); } });
     req.on('end', () => { try { resolve(b ? JSON.parse(b) : {}); } catch { reject(new Error('JSON invalide')); } });
   });
 }
@@ -79,18 +79,28 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    // Photo de profil d'un joueur (servie à part pour ne pas alourdir le flux temps réel)
+    if (url.pathname === '/api/photo' && req.method === 'GET') {
+      const room = getRoom(url.searchParams.get('room'));
+      const p = room && room.game.players[url.searchParams.get('seat') | 0];
+      const m = p && p.photo && /^data:(image\/[a-z]+);base64,(.+)$/.exec(p.photo);
+      if (!m) return json(res, 404, { error: 'Pas de photo.' });
+      res.writeHead(200, { 'Content-Type': m[1], 'Cache-Control': 'public, max-age=86400' });
+      return res.end(Buffer.from(m[2], 'base64'));
+    }
+
     if (url.pathname.startsWith('/api/') && req.method === 'POST') {
       const body = await readBody(req);
       if (!validPid(body.pid)) return json(res, 400, { error: 'Identifiant invalide.' });
       if (url.pathname === '/api/create') {
         const room = createRoom();
-        room.game.join(body.pid, body.name, body.avatar);
+        room.game.join(body.pid, body.name, body.avatar, body.photo);
         return json(res, 200, { code: room.code });
       }
       const room = getRoom(body.code);
       if (!room) return json(res, 404, { error: "Cette partie n'existe pas (ou a expiré)." });
       if (url.pathname === '/api/join') {
-        room.game.join(body.pid, body.name, body.avatar);
+        room.game.join(body.pid, body.name, body.avatar, body.photo);
         return json(res, 200, { code: room.code });
       }
       if (url.pathname === '/api/action') {

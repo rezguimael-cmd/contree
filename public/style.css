@@ -115,7 +115,7 @@ input:focus{border-color:var(--gold)}
 .p1{right:2px;top:50%;transform:translateY(-62%)}
 .p3{left:2px;top:50%;transform:translateY(-62%)}
 .p0{bottom:4px;left:50%;transform:translateX(-50%)}
-.av{position:relative;width:58px;height:58px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:20px;
+.av{position:relative;width:62px;height:62px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:20px;
   background:linear-gradient(#4a2c16,#24140a);border:2.5px solid var(--tc);color:var(--cream);box-shadow:0 4px 10px #0009}
 .pl.t0{--tc:var(--us)}.pl.t1{--tc:var(--them)}
 .pl.turn .av::before{content:"";position:absolute;inset:-7px;border-radius:50%;
@@ -288,3 +288,10 @@ input:focus{border-color:var(--gold)}
 .emobtn.art svg{width:52px;height:52px}
 .emobtn.art small{font-size:11px;color:var(--muted);line-height:1.1}
 .avgrid{grid-template-columns:repeat(auto-fill,minmax(60px,1fr));max-height:230px}
+
+.face-fx{position:fixed;pointer-events:none;z-index:9}
+.face-fx .clip{position:absolute;inset:0;border-radius:50%;overflow:hidden}
+.face-fx .free{position:absolute;inset:0}
+.face-fx svg{display:block}
+.tshadow{position:fixed;pointer-events:none;z-index:8;border-radius:50%;background:radial-gradient(closest-side,#000a,#0000);height:16px!important;margin-top:14px}
+.throw.ghost{filter:blur(1.5px)}

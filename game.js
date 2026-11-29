@@ -8,8 +8,11 @@ const TRUMP_ORDER = ['7', '8', 'Q', 'K', 'T', 'A', '9', 'J']; // du plus faible 
 const PLAIN_ORDER = ['7', '8', '9', 'J', 'Q', 'K', 'T', 'A'];
 const TRUMP_PTS = { J: 20, '9': 14, A: 11, T: 10, K: 4, Q: 3, '8': 0, '7': 0 };
 const PLAIN_PTS = { A: 11, T: 10, K: 4, Q: 3, J: 2, '9': 0, '8': 0, '7': 0 };
-const REACTIONS = ['😂', '😎', '😡', '😭', '👏', '🔥', '🤠', '🙏', '😱', '🤔', '😘', '💪'];
-const THROWS = ['🍅', '🍺', '🌹', '💋', '🥚', '🎯', '💩', '🍾'];
+const REACTIONS = ['😂', '😎', '😡', '😭', '👏', '🔥', '🤠', '🙏', '😱', '🤔', '😘', '💪', '🖕'];
+const THROWS = ['tomato', 'egg', 'beer', 'poop', 'dart', 'rose', 'kiss', 'champagne', 'finger', 'toy', 'peach'];
+const AVATAR_COUNT = 18;
+const cleanPhoto = p => (typeof p === 'string' && p.length < 70000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(p)) ? p : null;
+const cleanAvatar = a => { a = Number(a); return Number.isInteger(a) && a >= 0 && a < AVATAR_COUNT ? a : 0; };
 const BID_VALUES = [80, 90, 100, 110, 120, 130, 140, 150, 160, 250]; // 250 = capot
 
 const suitOf = c => c[1];
@@ -101,15 +104,21 @@ class Game {
   // ---------- Salon ----------
   seatOf(pid) { return this.players.findIndex(p => p && p.pid === pid); }
 
-  join(pid, name) {
+  join(pid, name, avatar, photo) {
     name = String(name || 'Joueur').trim().slice(0, 16) || 'Joueur';
+    avatar = cleanAvatar(avatar);
+    photo = cleanPhoto(photo);
     let seat = this.seatOf(pid);
-    if (seat >= 0) { this.players[seat].name = name; this.players[seat].online = true; }
+    if (seat >= 0) {
+      const p = this.players[seat];
+      if ((p.photo || null) !== photo) { p.photo = photo; p.photoV = (p.photoV || 0) + 1; }
+      Object.assign(p, { name, avatar, online: true });
+    }
     else {
       seat = this.players.findIndex(p => !p);
       if (seat < 0) seat = this.players.findIndex(p => p && p.bot); // remplace un robot
       if (seat < 0) throw new Error('La table est complète.');
-      this.players[seat] = { pid, name, bot: false, online: true };
+      this.players[seat] = { pid, name, avatar, photo, photoV: photo ? 1 : 0, bot: false, online: true };
       this.say(`${name} rejoint la table.`);
     }
     if (!this.hostPid || this.seatOf(this.hostPid) < 0) this.hostPid = pid;
@@ -138,7 +147,7 @@ class Game {
         const to = a.seat | 0;
         if (to < 0 || to > 3 || this.players[to]) throw new Error('Place prise.');
         const names = ['Robot Marcel', 'Robot Josette', 'Robot Gégé', 'Robot Paulette'];
-        this.players[to] = { pid: 'bot' + to + Date.now(), name: names[to], bot: true, online: true };
+        this.players[to] = { pid: 'bot' + to + Date.now(), name: names[to], avatar: [13, 16, 12, 7][to], bot: true, online: true };
         this.scheduleBot(); break;
       }
       case 'kick': {
@@ -147,7 +156,7 @@ class Game {
         if (!p || p.pid === pid) throw new Error('Impossible.');
         if (this.phase === 'lobby') this.players[to] = null;
         else { // en cours de partie : un robot prend le relais
-          this.players[to] = { pid: 'bot' + to + Date.now(), name: 'Robot (' + p.name + ')', bot: true, online: true };
+          this.players[to] = { pid: 'bot' + to + Date.now(), name: 'Robot (' + p.name + ')', avatar: 13, bot: true, online: true };
           this.scheduleBot();
         }
         break;
@@ -180,8 +189,17 @@ class Game {
         const to = a.to == null ? null : a.to | 0;
         if (to === null ? !REACTIONS.includes(e) : (!THROWS.includes(e) || to < 0 || to > 3 || to === seat || !this.players[to])) throw new Error('Emoji invalide.');
         this.throttle(pid);
-        this.emotes.push({ id: ++this.msgId, seat, to, e });
-        if (this.emotes.length > 12) this.emotes.shift();
+        this.pushEmote(seat, to, e);
+        // Un robot visé riposte parfois
+        if (to !== null && this.players[to].bot && Math.random() < 0.6) {
+          const bot = this.players[to];
+          setTimeout(() => {
+            if (this.players[to] !== bot || this.players[seat] == null) return;
+            if (Math.random() < 0.55) this.pushEmote(to, seat, THROWS[Math.floor(Math.random() * THROWS.length)]);
+            else this.pushEmote(to, null, ['😡', '😂', '🖕', '😎'][Math.floor(Math.random() * 4)]);
+            this.onChange();
+          }, 1500 + Math.random() * 800);
+        }
         break;
       }
       case 'bid': this.bid(seat, a); break;
@@ -368,6 +386,11 @@ class Game {
     this.deal();
   }
 
+  pushEmote(seat, to, e) {
+    this.emotes.push({ id: ++this.msgId, seat, to, e });
+    if (this.emotes.length > 12) this.emotes.shift();
+  }
+
   doFlash(seat, text) { this.flash = { id: ++this.flashId, seat, text }; }
 
   say(msg) { this.log.push(msg); if (this.log.length > 30) this.log.shift(); }
@@ -399,7 +422,7 @@ class Game {
     return {
       me, host: pid === this.hostPid, target: this.target, scoring: this.scoring, phase: this.phase,
       flash: this.flash,
-      players: this.players.map(p => p && { name: p.name, bot: p.bot, online: p.online, host: p.pid === this.hostPid }),
+      players: this.players.map(p => p && { name: p.name, avatar: p.avatar || 0, photo: p.photo ? p.photoV : 0, bot: p.bot, online: p.online, host: p.pid === this.hostPid }),
       scores: this.scores, dealer: this.dealer, turn: this.turn ?? null, handNo: this.handNo,
       hand: inHand && me >= 0 ? sortHand(this.hands[me], trump || (this.contract && this.contract.suit)) : [],
       counts: inHand ? this.hands.map(h => h.length) : [0, 0, 0, 0],
