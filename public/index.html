@@ -66,6 +66,12 @@
         <button data-sc="faits">Points faits</button><button data-sc="annonces">Points annoncés</button>
       </div>
     </div>
+    <div class="set">
+      <span class="lbl">Robots</span>
+      <div class="seg" id="segBots">
+        <button data-bl="facile">Facile</button><button data-bl="normal">Normal</button><button data-bl="expert">Expert</button>
+      </div>
+    </div>
     <p class="hint" id="scoringHelp"></p>
   </div>
   <p id="lobbyRules" class="hint"></p>
@@ -91,6 +97,7 @@
     <div class="trick" id="trick"></div>
     <div class="flash" id="flash"></div>
     <div class="log" id="log"></div>
+    <button id="btnLast" class="lastbtn hidden" aria-label="Voir le dernier pli"><span class="mini-cards"><i></i><i></i><i></i></span>Dernier pli</button>
     <div class="fabs">
       <button id="btnChat" class="fab" aria-label="Chat">💬<span id="chatBadge" class="badge hidden"></span></button>
       <button id="btnEmo" class="fab" aria-label="Emojis">😀</button>

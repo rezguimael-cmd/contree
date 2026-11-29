@@ -36,6 +36,17 @@
       '<g transform="rotate(25 50 50)">' + vol('path', 'd="M38 96 L38 52 Q38 40 45 34 L45 14 L55 14 L55 34 Q62 40 62 52 L62 96 Q50 100 38 96Z"', '#1d4a2a') +
       '<path d="M44 8 L56 8 L57 30 Q50 33 43 30Z" fill="url(#gGold)"/><rect x="41" y="58" width="18" height="20" rx="2" fill="#f3e9d2"/><path d="M44 64 H56 M44 70 H53" stroke="#8a6a3a" stroke-width="1.6"/>' +
       '<path d="M42 50 Q40 70 42 90" stroke="#fff" stroke-opacity=".45" stroke-width="3" fill="none"/></g>') },
+    francesinha: { n: 'Francesinha', svg: svg(
+      // assiette de sauce, pain de mie, viandes, fromage fondu qui coule et œuf au plat
+      '<ellipse cx="50" cy="84" rx="44" ry="11" fill="#c2410c"/><ellipse cx="50" cy="84" rx="44" ry="11" fill="url(#gS)"/><ellipse cx="34" cy="81" rx="10" ry="2.5" fill="#fff" opacity=".3"/>' +
+      vol('rect', 'x="16" y="62" width="68" height="16" rx="6"', '#e3ad6a') +
+      '<path d="M16 62 Q30 56 50 60 Q70 56 84 62 L84 66 Q50 70 16 66Z" fill="#7a2e14"/><path d="M17 58 Q50 52 83 58 L83 62 Q50 64 17 62Z" fill="#f08a9a"/>' +
+      vol('rect', 'x="15" y="42" width="70" height="17" rx="6"', '#e9b878') +
+      vol('path', 'd="M12 40 Q14 30 50 30 Q86 30 88 40 L88 46 Q84 50 82 58 Q79 66 77 56 Q74 48 68 52 Q66 70 62 70 Q58 68 58 52 Q54 48 48 52 Q46 64 42 64 Q38 62 38 50 Q30 48 26 54 Q24 66 20 64 Q17 58 18 48 Q12 46 12 40Z"', '#ffc935') +
+      '<path d="M20 36 Q40 31 58 33" stroke="#fff6c8" stroke-width="3" fill="none" stroke-linecap="round" opacity=".8"/>' +
+      vol('path', 'd="M34 30 Q30 18 44 16 Q52 10 62 16 Q74 18 68 30 Q52 36 34 30Z"', '#fbf8f0') +
+      '<circle cx="51" cy="23" r="7" fill="#f6a700"/><circle cx="51" cy="23" r="7" fill="url(#gS)"/><ellipse cx="48.5" cy="20.5" rx="2.5" ry="1.5" fill="#fff" opacity=".8"/>' +
+      '') },
     finger: { n: "Doigt d'honneur", svg: svg(
       vol('rect', 'x="42" y="8" width="16" height="50" rx="8"', '#e9b48e') + '<path d="M45 12 Q50 8 55 12 L55 18 Q50 15 45 18Z" fill="#f7dccb"/><path d="M45 34 Q50 36 55 34 M45 44 Q50 46 55 44" stroke="#a8705a" stroke-width="1.3" fill="none"/>' +
       vol('path', 'd="M24 48 Q24 40 32 40 Q38 40 40 46 L42 46 L58 46 L60 44 Q62 38 68 38 Q76 38 76 46 L78 52 Q80 82 64 90 L38 90 Q22 82 24 48Z"', '#e9b48e') +

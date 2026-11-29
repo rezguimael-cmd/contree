@@ -137,6 +137,7 @@ function renderLobby() {
   const full = S.players.every(Boolean);
   for (const b of $('segTarget').children) { b.classList.toggle('on', +b.dataset.t === S.target); b.disabled = !S.host; }
   for (const b of $('segScoring').children) { b.classList.toggle('on', b.dataset.sc === S.scoring); b.disabled = !S.host; }
+  for (const b of $('segBots').children) { b.classList.toggle('on', b.dataset.bl === S.botLevel); b.disabled = !S.host; }
   $('scoringHelp').textContent = SCORING_HELP[S.scoring] + ' La belote doit être annoncée pour compter.';
   $('btnStart').classList.toggle('hidden', !S.host);
   $('btnStart').disabled = !full;
@@ -151,6 +152,7 @@ $('seats').onclick = e => {
   if (b.dataset.kick) act({ type: 'kick', seat: +b.dataset.kick });
 };
 $('segTarget').onclick = e => { const b = e.target.closest('button'); if (b && S.host) act({ type: 'target', value: +b.dataset.t }); };
+$('segBots').onclick = e => { const b = e.target.closest('button'); if (b && S.host) act({ type: 'botLevel', value: b.dataset.bl }); };
 $('segScoring').onclick = e => { const b = e.target.closest('button'); if (b && S.host) act({ type: 'scoring', value: b.dataset.sc }); };
 $('btnStart').onclick = () => act({ type: 'start' });
 $('btnLeave').onclick = leave;
@@ -170,7 +172,14 @@ function contractHTML() {
     return `Meilleure annonce<span class="big ${RED[c.suit] ? 'r' : ''}">${bidLabel(c.value)} ${SYM[c.suit]}</span>${esc(pname(c.seat))}${tag}`;
   }
   if (!c) return '';
-  return `Contrat<span class="big ${RED[c.suit] ? 'r' : ''}">${bidLabel(c.value)} ${SYM[c.suit]}</span>${esc(pname(c.seat))}${tag}`;
+  const a = us(), p = S.cardPts || [0, 0];
+  const bel = t => (S.beloteSeat != null && S.beloteSeat % 2 === t ? 20 : 0);
+  const mine = c.seat % 2 === a;
+  const att = c.seat % 2, need = c.value === 250 ? 'tous les plis' : c.value;
+  const have = p[att] + bel(att);
+  return `<span class="big ${RED[c.suit] ? 'r' : ''}">${bidLabel(c.value)} ${SYM[c.suit]}</span><span class="who">${esc(pname(c.seat))}${tag}</span>
+    <span class="live"><b class="us">${p[a] + bel(a)}</b><i>Nous · Eux</i><b class="them">${p[1 - a] + bel(1 - a)}</b></span>
+    <span class="need ${c.value !== 250 && have >= c.value ? 'done' : ''}">${mine ? 'Il nous faut' : 'Il leur faut'} ${need}${c.value !== 250 && have >= c.value ? ' ✓' : ''}</span>`;
 }
 
 function bubbleFor(seat) {
@@ -216,6 +225,7 @@ function renderTable() {
   renderTrick();
   $('log').textContent = S.log.length ? S.log[S.log.length - 1] : '';
   renderHand();
+  $('btnLast').classList.toggle('hidden', !(S.phase === 'playing' && S.lastTrick));
   renderBids();
   renderFlash();
   renderResult();
@@ -420,6 +430,15 @@ $('btnMenu').onclick = () => {
   html += `<button class="btn" data-m="close">Fermer</button><button class="btn ghost" data-m="quit">Quitter la partie</button>`;
   openModal(html, 'menu');
 };
+
+// ---------- Dernier pli ----------
+function openLastTrick() {
+  const lt = S.lastTrick; if (!lt) return;
+  const slots = lt.cards.map(t => `<div class="lt-slot r${rel(t.seat)} ${t.seat === lt.winner ? 'win' : ''}">${cardHTML(t.card)}<span>${esc(pname(t.seat))}</span></div>`).join('');
+  openModal(`<h2>Dernier pli</h2><p class="hint" style="text-align:left">Remporté par <b>${esc(pname(lt.winner))}</b>${lt.pts != null ? ` · ${lt.pts} points` : ''}</p>
+    <div class="lt-cross">${slots}</div><button class="btn gold" data-m="close">Fermer</button>`, 'menu');
+}
+$('btnLast').onclick = openLastTrick;
 
 // ---------- Chat et emojis ----------
 function renderSocial() {
@@ -715,6 +734,25 @@ const IMPACT = {
     };
     return true;
   },
+  francesinha: (t, c, s) => {
+    s.remove();
+    const L = faceLayer(t, 4200);
+    // la sauce gicle, puis le fromage fondu recouvre la tête et coule en longs filets
+    const sauce = layerSVG(L.clip, `<path d="${blobPath(50, 62, 26)}" fill="#c2410c" opacity=".9"/><path d="${blobPath(50, 62, 26)}" fill="url(#gS)"/>`);
+    sauce.style.cssText = 'position:absolute;inset:0;width:100%;height:100%';
+    anim(sauce, [{ transform: 'scale(.2)', opacity: 0 }, { transform: 'scale(1.1)', opacity: 1, offset: .1 }, { transform: 'translateY(10%)' }], { duration: 3600, fill: 'forwards' });
+    const cheese = layerSVG(L.free, `<g><path d="M-4 34 Q0 -4 50 -6 Q100 -4 104 34 V36 Q94 38 92 50 Q90 58 86 50 Q82 40 76 42 Q72 68 67 70 Q62 68 60 46 Q56 40 50 44 Q47 78 42 80 Q37 78 36 48 Q32 40 26 44 Q22 58 18 56 Q14 48 10 38 Q2 36 -4 38Z" fill="#ffc935"/>
+      <path d="M-4 34 Q0 -4 50 -6 Q100 -4 104 34 V36 Q94 38 92 50 Q90 58 86 50 Q82 40 76 42 Q72 68 67 70 Q62 68 60 46 Q56 40 50 44 Q47 78 42 80 Q37 78 36 48 Q32 40 26 44 Q22 58 18 56 Q14 48 10 38 Q2 36 -4 38Z" fill="url(#gS)"/>
+      <path d="M10 14 Q40 6 70 12" stroke="#fff6c8" stroke-width="4" fill="none" stroke-linecap="round" opacity=".8"/><ellipse cx="40" cy="70" rx="2" ry="4" fill="#fff6c8" opacity=".7"/></g>`);
+    cheese.setAttribute('style', 'position:absolute;left:-8%;top:-12%;width:116%;height:116%;overflow:visible;transform-origin:50% 0');
+    anim(cheese, [{ transform: 'translateY(-70%) scaleY(.4)', opacity: 0 }, { transform: 'translateY(0) scaleY(.85)', opacity: 1, offset: .12 }, { transform: 'translateY(4%) scaleY(1.05)', offset: .5 }, { transform: 'translateY(10%) scaleY(1.45)' }],
+      { duration: 3900, easing: 'ease-in', fill: 'forwards' });
+    dripDrops(L.free, '#ffc935', 4, 30, 70, 1200);
+    dripDrops(L.free, '#c2410c', 3, 25, 75, 700);
+    burst(c.x, c.y, ['#c2410c', '#ffc935', '#e9b878'], 16, { spread: 80, up: 40 });
+    comic(t, 'SPLATCH!', '#ffc935');
+    return true;
+  },
   finger: (t, c, s) => {
     const big = sticker(t, THROW_ART.finger.svg, 0, -4, 0, 70, 1300);
     big.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.25) translateY(-4px)' }, { transform: 'scale(1)' }], { duration: 260, iterations: 4, delay: 300 });
@@ -751,12 +789,12 @@ const IMPACT = {
   },
 };
 const HIT_MOOD = { rose: 'love', kiss: 'love', finger: 'angry', champagne: 'happy' };
-const STRONG = { toy: 1, peach: 1, egg: 1, tomato: 1, poop: 1 };
+const STRONG = { toy: 1, peach: 1, egg: 1, tomato: 1, poop: 1, francesinha: 1 };
 function throwAt(from, to, id) {
   const art = THROW_ART[id]; if (!art) return;
   const a = center(avatarRect(from)), b = center(avatarRect(to));
   const dx = b.x - a.x, dy = b.y - a.y, lift = Math.min(160, 70 + Math.hypot(dx, dy) * .3);
-  const spin = { rose: 40, kiss: 20, finger: 0, dart: 0, champagne: 360, beer: 30 }[id] ?? 720;
+  const spin = { rose: 40, kiss: 20, finger: 0, dart: 0, champagne: 360, beer: 30, francesinha: 200 }[id] ?? 720;
   const aim = id === 'dart' ? Math.atan2(dy, dx) * 180 / Math.PI + 125 : 0;
   const frames = [], shadowFrames = [];
   for (let k = 0; k <= 14; k++) {

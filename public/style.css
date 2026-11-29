@@ -295,3 +295,23 @@ input:focus{border-color:var(--gold)}
 .face-fx svg{display:block}
 .tshadow{position:fixed;pointer-events:none;z-index:8;border-radius:50%;background:radial-gradient(closest-side,#000a,#0000);height:16px!important;margin-top:14px}
 .throw.ghost{filter:blur(1.5px)}
+
+/* Points en direct */
+.contract .who{display:block;font-size:12px}
+.contract .live{display:inline-flex;align-items:center;gap:6px;margin-top:2px;background:#0d0704;border:1px solid #4a2c14;border-radius:20px;padding:1px 10px}
+.contract .live b{font-size:16px;font-variant-numeric:tabular-nums;min-width:22px;display:inline-block}
+.contract .live b.us{color:var(--us)}.contract .live b.them{color:var(--them)}
+.contract .live i{font-style:normal;font-size:10px;color:var(--muted)}
+.contract .need{display:block;font-size:11px;color:var(--muted)}.contract .need.done{color:#8fe3a8}
+/* Bouton dernier pli */
+.lastbtn{position:absolute;left:10px;top:10px;z-index:5;display:flex;align-items:center;gap:6px;padding:8px 12px 8px 8px;border-radius:22px;border:1.5px solid #6b4a26;
+  background:linear-gradient(#3a2414,#1c1009);color:var(--ink);font-weight:600;font-size:13px;min-height:44px;cursor:pointer;box-shadow:0 3px 0 #0a0503,0 6px 14px #0008}
+.mini-cards{position:relative;width:22px;height:20px}
+.mini-cards i{position:absolute;left:4px;top:1px;width:12px;height:17px;border-radius:2px;background:var(--cream);border:1px solid #999;transform-origin:50% 100%}
+.mini-cards i:nth-child(1){transform:rotate(-18deg)}.mini-cards i:nth-child(3){transform:rotate(18deg)}
+.lt-cross{display:grid;grid-template-areas:". r2 ." "r3 . r1" ". r0 .";grid-template-columns:repeat(3,1fr);gap:4px;justify-items:center;margin:8px auto 12px;max-width:300px}
+.lt-slot{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:12px;color:var(--muted)}
+.lt-slot .card{--cw:60px}
+.lt-slot.win .card{box-shadow:0 0 0 3px var(--gold),0 0 20px #e8b84a99}.lt-slot.win span{color:var(--gold);font-weight:700}
+.lt-slot.r0{grid-area:r0}.lt-slot.r1{grid-area:r1}.lt-slot.r2{grid-area:r2}.lt-slot.r3{grid-area:r3}
+.contract .who{display:inline;margin-left:6px;font-size:12px}.contract .big{display:inline;font-size:19px}.contract{line-height:1.25}
