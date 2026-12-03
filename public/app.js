@@ -57,7 +57,7 @@ $('name').value = store.get('name') || '';
 let myAvatar = +store.get('avatar');
 if (!(myAvatar >= 0 && myAvatar < AVATARS.length)) { myAvatar = Math.floor(Math.random() * AVATARS.length); store.set('avatar', myAvatar); }
 function renderAvatarGrid() {
-  $('avGrid').innerHTML = AVATARS.map((a, i) => `<button class="avbtn ${i === myAvatar ? 'on' : ''}" data-av="${i}" aria-label="${esc(a.n)}">${avatarSVG(i, i === myAvatar ? 'happy' : null)}</button>`).join('');
+  $('avGrid').innerHTML = AVATARS.map((a, i) => `<button class="avbtn bustbtn ${i === myAvatar ? 'on' : ''}" data-av="${i}" aria-label="${esc(a.n)}"><img src="${bustSrc(i)}" alt="" draggable="false"></button>`).join('');
   $('avName').textContent = '· ' + AVATARS[myAvatar].n;
 }
 renderAvatarGrid();
@@ -125,7 +125,7 @@ function renderLobby() {
     const p = S.players[i];
     let inner;
     if (p) {
-      inner = `<div class="av" style="--tc:${i % 2 === us() ? 'var(--us)' : 'var(--them)'}">${avatarSVG(p.avatar)}</div>
+      inner = `<div class="seatbust"><img src="${bustSrc(p.avatar)}" alt="" draggable="false"></div>
         <div class="nm">${esc(p.name)}${i === S.me ? ' (toi)' : ''}</div><div class="tm">${p.host ? 'Hôte · ' : ''}${p.bot ? 'Robot' : p.online ? 'Connecté' : 'Absent'}</div>`;
       if (S.host && i !== S.me) inner += `<button class="mini" data-kick="${i}">Retirer</button>`;
     } else {
@@ -168,8 +168,8 @@ function contractHTML() {
   const c = S.contract;
   const tag = c && c.mult > 1 ? `<span class="tag">${c.mult === 4 ? 'SURCOINCHÉ' : 'COINCHÉ'}</span>` : '';
   if (S.phase === 'bidding') {
-    if (!c) return `Enchères<span class="big">—</span>${esc(pname(S.dealer))} distribue`;
-    return `Meilleure annonce<span class="big ${RED[c.suit] ? 'r' : ''}">${bidLabel(c.value)} ${SYM[c.suit]}</span>${esc(pname(c.seat))}${tag}`;
+    if (!c) return `<span class="big">Enchères</span><span class="need">${esc(pname(S.dealer))} distribue</span>`;
+    return `<span class="need">Meilleure annonce</span><span class="big ${RED[c.suit] ? 'r' : ''}">${bidLabel(c.value)} ${SYM[c.suit]}</span><span class="who">${esc(pname(c.seat))}${tag}</span>`;
   }
   if (!c) return '';
   const a = us(), p = S.cardPts || [0, 0];
@@ -202,13 +202,39 @@ function renderPlayers() {
     el.className = `pl p${rel(seat)} t${seat % 2 === us() ? 0 : 1} ${S.turn === seat ? 'turn' : ''} ${off ? 'off' : ''}`;
     setHTML(bub, bubbleFor(seat));
     const mood = av._moodUntil > Date.now() ? av._mood : null;
-    setHTML(av, (p ? avatarSVG(p.avatar, mood) : '') + (seat === S.dealer ? '<span class="dealer">D</span>' : ''));
-    setHTML(nm, esc(p ? p.name : '—') + (rel(seat) === 0 ? ' (toi)' : ''));
+    setHTML(av, moodSVG(mood));
+    renderFig(seat, p, mood);
+    setHTML(nm, (seat === S.dealer ? '<span class="dchip">D</span>' : '') + esc(p ? p.name : '—') + (rel(seat) === 0 ? ' (toi)' : ''));
     setHTML(meta, off ? 'absent' : S.beloteSeat === seat ? 'Belote ✓' : '');
     const n = rel(seat) === 0 ? 0 : S.counts[seat] || 0;
     setHTML(backs, Array.from({ length: n }, (_, k) => `<i style="--k:${k + (8 - n) / 2}"></i>`).join(''));
   }
 }
+
+// ---------- Personnages assis (bustes) ----------
+function renderFig(seat, p, mood) {
+  const fig = $('fig' + rel(seat));
+  if (!fig) return;
+  const off = p && !p.online && !p.bot;
+  fig.className = `fig f${rel(seat)} ${S.turn === seat ? 'turn' : ''} ${off ? 'off' : ''}`;
+  // à gauche : pose de côté tournée vers la table ; à droite : la même en miroir
+  const r = rel(seat), pose = p ? seatPose(p.avatar, r === 1 || r === 3) : null;
+  const flip = !!(pose && pose.sided && r === 1);
+  const html = p ? `<img class="m-${mood || 'none'} ${flip ? 'flip' : ''}" src="${pose.src}" alt="" draggable="false">` : '';
+  if (setHTML(fig, html)) { const im = fig.firstChild; if (im) im.onload = () => placeFace(seat); }
+  fig._face = pose ? (flip ? { ...pose.face, x: 1 - pose.face.x } : pose.face) : null;
+  placeFace(seat);
+}
+// Positionne l'ancre invisible du visage (cible des projectiles) sur le visage du buste
+function placeFace(seat) {
+  const fig = $('fig' + rel(seat)), av = $('pl' + rel(seat)).querySelector('.av');
+  if (!fig || !av) return;
+  const W = fig.clientWidth, H = fig.clientHeight, img = Math.min(W, H);
+  const f = fig._face || { x: .5, y: .3, w: .3 };
+  const size = f.w * img, cx = (W - img) / 2 + f.x * img, cy = (H - img) + f.y * img;
+  av.style.cssText = `position:absolute;left:${cx - size / 2}px;top:${cy - size / 2}px;width:${size}px;height:${size}px`;
+}
+window.addEventListener('resize', () => { if (S && S.phase !== 'lobby') for (let s = 0; s < 4; s++) placeFace(s); });
 
 function renderTable() {
   const a = us();
@@ -552,7 +578,8 @@ function setMood(seat, mood, ms = 1800) {
   const av = $('pl' + rel(seat)).querySelector('.av'), p = S.players[seat];
   if (!av || !p) return;
   av._mood = mood; av._moodUntil = Date.now() + ms;
-  setHTML(av, avatarSVG(p.avatar, mood) + (seat === S.dealer ? '<span class="dealer">D</span>' : ''));
+  setHTML(av, moodSVG(mood));
+  const im = $('fig' + rel(seat)).querySelector('img'); if (im) im.className = 'm-' + mood + (im.classList.contains('flip') ? ' flip' : '');
   clearTimeout(av._mt); av._mt = setTimeout(() => { if (S && S.phase !== 'lobby') renderPlayers(); }, ms + 20);
 }
 function shake(el, strong) {
@@ -581,7 +608,7 @@ function popReaction(seat, e) {
     setTimeout(() => burst(c.x, c.y - 40, [item], fx[1], { spread: 55, up: 40, grav: fx[0] === 'drop' ? 120 : 20, size: 18, dur: 1100, spin: fx[0] === 'drop' ? 0 : 200 }), 250);
   }
   if (REACT_MOOD[e]) setMood(seat, REACT_MOOD[e], 1900);
-  if (e === '😡' || e === '🖕' || e === '💪') shake(avEl(seat), e !== '💪');
+  if (e === '😡' || e === '🖕' || e === '💪') shake($('fig' + rel(seat)), e !== '💪');
 }
 
 // ---------- Calque posé exactement sur le visage d'un joueur ----------
@@ -609,7 +636,7 @@ function dripDrops(free, color, n, x0 = 30, x1 = 70, delay = 600) {
 }
 // La tête encaisse : recul dans le sens du tir, écrasement, retour
 function knock(seat, vx, vy, strong) {
-  const av = avEl(seat); if (!av) return;
+  const av = $('fig' + rel(seat)); if (!av) return;
   const n = Math.hypot(vx, vy) || 1, k = strong ? 12 : 8;
   const x = vx / n * k, y = vy / n * k;
   av.animate([

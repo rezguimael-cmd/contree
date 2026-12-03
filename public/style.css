@@ -315,3 +315,82 @@ input:focus{border-color:var(--gold)}
 .lt-slot.win .card{box-shadow:0 0 0 3px var(--gold),0 0 20px #e8b84a99}.lt-slot.win span{color:var(--gold);font-weight:700}
 .lt-slot.r0{grid-area:r0}.lt-slot.r1{grid-area:r1}.lt-slot.r2{grid-area:r2}.lt-slot.r3{grid-area:r3}
 .contract .who{display:inline;margin-left:6px;font-size:12px}.contract .big{display:inline;font-size:19px}.contract{line-height:1.25}
+
+/* Avatars 3D en image */
+.av img.char,.avbtn img.char,.mav img.char{width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;user-select:none;-webkit-user-drag:none}
+.av,.avbtn,.mav{position:relative}
+.moodfx{position:absolute;inset:-12%;width:124%;height:124%;pointer-events:none;overflow:visible;animation:pop .4s var(--spring)}
+img.char.m-angry{filter:sepia(.5) saturate(2.2) hue-rotate(-25deg) brightness(.95)}
+img.char.m-hurt{filter:saturate(.6) brightness(1.05)}
+img.char.m-love{filter:saturate(1.25) brightness(1.08)}
+img.char.m-happy{filter:saturate(1.15) brightness(1.06)}
+.av{background:#2a1a0e}
+
+/* ================= Table « personnages assis » ================= */
+.room{background:radial-gradient(ellipse 90% 60% at 50% 8%,#6b3d1c 0%,#3a2010 45%,#160c05 100%)}
+.room::before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,#0000 0 46px,#0003 46px 48px);opacity:.6;pointer-events:none}
+.rail{inset:40% -20% -70% -20%;border-radius:50%;z-index:2}
+.felt{border-radius:50%}
+.felt-logo{top:22%;transform:none}
+.felt-logo small{display:none}
+.fig{position:absolute;z-index:1;transform-origin:50% 100%;pointer-events:none;animation:breathe 4.2s ease-in-out infinite}
+.fig img{width:100%;height:100%;object-fit:contain;object-position:50% 100%;display:block;filter:drop-shadow(0 10px 14px #000c);transition:filter .3s}
+.fig.turn img{filter:drop-shadow(0 0 6px #e8b84a) drop-shadow(0 0 16px #e8b84aaa) drop-shadow(0 10px 14px #000c)}
+.fig.off img{filter:grayscale(1) brightness(.5)}
+.fig img.m-angry{filter:sepia(.45) saturate(2.2) hue-rotate(-25deg) drop-shadow(0 10px 14px #000c)}
+.fig img.m-hurt{filter:saturate(.65) brightness(1.05) drop-shadow(0 10px 14px #000c)}
+.fig img.m-love,.fig img.m-happy{filter:saturate(1.2) brightness(1.06) drop-shadow(0 10px 14px #000c)}
+@keyframes breathe{0%,100%{translate:0 0;scale:1 1}50%{translate:0 -1px;scale:1 1.012}}
+.f1{animation-delay:-1.3s}.f3{animation-delay:-2.6s}.f0{animation-delay:-.7s}
+.f2,.pl.p2{left:50%;top:0;width:42%;height:45%;transform:translateX(-50%);right:auto;bottom:auto}
+.f3,.pl.p3{left:-1%;top:10%;width:37%;height:41%;transform:none;right:auto;bottom:auto}
+.f1,.pl.p1{right:-1%;top:10%;width:37%;height:41%;transform:none;left:auto;bottom:auto}
+.f0,.pl.p0{left:0;bottom:0;width:27%;height:30%;top:auto;transform:none;right:auto}
+.f0{z-index:3}
+.pl{display:block;max-width:none;z-index:4;pointer-events:none}
+.pl.p0{z-index:5}
+.pl .av{border:0;background:none;box-shadow:none;border-radius:50%;pointer-events:auto;cursor:pointer}
+.pl.turn .av::before{display:none}
+.pl .nm{position:absolute;left:50%;bottom:-4px;transform:translateX(-50%);pointer-events:auto;white-space:nowrap;max-width:none;font-size:12.5px;box-shadow:inset 0 0 0 1.5px var(--tc)}
+.pl.p0 .nm{bottom:2px}
+.pl.turn .nm{background:var(--gold);color:#2a1800}
+.pl .meta{position:absolute;left:50%;bottom:-20px;transform:translateX(-50%);white-space:nowrap}
+.pl .backs{position:absolute;left:50%;bottom:-30px;transform:translateX(-50%) scale(.85)}
+.pl.p0 .backs{display:none}
+.dchip{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;background:#fff;color:#222;font-size:10px;font-weight:800;margin-right:5px;vertical-align:1px;box-shadow:0 1px 2px #0008}
+.pl .bubble{top:4%;left:50%;bottom:auto;transform:translateX(-50%) translateY(-100%)}
+.pl.p2 .bubble{top:30%;left:100%;transform:translate(4px,-50%);animation-name:pop3}
+.pl.p2 .bubble::after{display:none}
+@keyframes pop3{from{opacity:0;transform:translate(4px,-50%) scale(.5)}}
+.pl.p1 .bubble,.pl.p3 .bubble{top:14%}
+.pl .say{top:10%;bottom:auto;left:50%;transform:translate(-50%,-100%);margin:0}
+.pl.p2 .say{top:52%;left:100%;transform:translate(6px,-50%)}
+.pl.p1 .say{left:auto;right:4px;transform:translateY(-100%)}.pl.p3 .say{left:4px;transform:translateY(-100%)}
+.pl.p0 .say{top:0}
+.trick{top:68%}
+.log{display:none}
+.fabs{top:auto;bottom:10px;right:10px;flex-direction:row}
+.lastbtn{left:auto;top:auto;right:118px;bottom:10px}
+.avgrid{grid-template-columns:repeat(5,minmax(0,1fr));max-height:none}
+.bustbtn{aspect-ratio:1;border-radius:14px;background:radial-gradient(ellipse at 50% 30%,#5a3418,#1c1009);overflow:hidden;filter:saturate(.8) brightness(.85)}
+.bustbtn img{width:100%;height:100%;object-fit:cover;object-position:50% 15%;display:block}
+.bustbtn.on{filter:none;transform:scale(1.08);box-shadow:0 0 0 3px var(--gold),0 6px 14px #000a;border-radius:14px}
+.seatbust{width:78px;height:78px;border-radius:14px;overflow:hidden;background:radial-gradient(ellipse at 50% 30%,#5a3418,#1c1009)}
+.seatbust img{width:100%;height:100%;object-fit:cover;object-position:50% 10%;display:block}
+@media (prefers-reduced-motion:reduce){.fig{animation:none}}
+/* bustes plus grands */
+.rail{inset:44% -20% -70% -20%}
+.f2,.pl.p2{width:48%;height:50%}
+.f3,.pl.p3,.f1,.pl.p1{width:41%;height:47%;top:7%}
+.trick{top:71%}
+
+/* ================= Décor du saloon ================= */
+.room{background:#1a0e06}
+.room::before{content:"";position:absolute;inset:-8px;background:url(/saloon.jpg) 50% 40%/cover;filter:blur(1.6px) brightness(.62) saturate(1.05);opacity:1;z-index:0}
+.room::after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at 50% 35%,#0000 40%,#000a 100%);pointer-events:none;z-index:0}
+.fig img.flip{transform:scaleX(-1)}
+.felt-logo{opacity:.7}
+img.char.thumb{object-fit:cover;object-position:50% 18%;background:radial-gradient(ellipse at 50% 30%,#5a3418,#1c1009)}
+
+html,body{overflow-x:hidden}
+.fx{overflow:hidden}
