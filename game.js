@@ -11,7 +11,7 @@ const PLAIN_PTS = { A: 11, T: 10, K: 4, Q: 3, J: 2, '9': 0, '8': 0, '7': 0 };
 const REACTIONS = ['😂', '😎', '😡', '😭', '👏', '🔥', '🤠', '🙏', '😱', '🤔', '😘', '💪', '🖕'];
 const THROWS = ['tomato', 'egg', 'beer', 'poop', 'dart', 'rose', 'kiss', 'champagne', 'francesinha', 'finger', 'toy', 'peach'];
 const BOT_LEVELS = ['facile', 'normal', 'expert'];
-const AVATAR_COUNT = 10;
+const AVATAR_COUNT = 14;
 const cleanPhoto = p => (typeof p === 'string' && p.length < 70000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(p)) ? p : null;
 const cleanAvatar = a => { a = Number(a); return Number.isInteger(a) && a >= 0 && a < AVATAR_COUNT ? a : 0; };
 const BID_VALUES = [80, 90, 100, 110, 120, 130, 140, 150, 160, 250]; // 250 = capot
@@ -149,7 +149,7 @@ class Game {
         const to = a.seat | 0;
         if (to < 0 || to > 3 || this.players[to]) throw new Error('Place prise.');
         const names = ['Robot Marcel', 'Robot Josette', 'Robot Gégé', 'Robot Paulette'];
-        this.players[to] = { pid: 'bot' + to + Date.now(), name: names[to], avatar: [2, 8, 3, 9, 4, 6, 5, 7, 1, 0].find(v => !this.players.some(p => p && p.avatar === v)) ?? 4, bot: true, online: true };
+        this.players[to] = { pid: 'bot' + to + Date.now(), name: names[to], avatar: [10, 11, 2, 13, 0, 1, 12, 8, 3, 9, 4, 6, 5, 7].find(v => !this.players.some(p => p && p.avatar === v)) ?? 4, bot: true, online: true };
         this.scheduleBot(); break;
       }
       case 'kick': {

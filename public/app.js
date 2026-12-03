@@ -57,7 +57,8 @@ $('name').value = store.get('name') || '';
 let myAvatar = +store.get('avatar');
 if (!(myAvatar >= 0 && myAvatar < AVATARS.length)) { myAvatar = Math.floor(Math.random() * AVATARS.length); store.set('avatar', myAvatar); }
 function renderAvatarGrid() {
-  $('avGrid').innerHTML = AVATARS.map((a, i) => `<button class="avbtn bustbtn ${i === myAvatar ? 'on' : ''}" data-av="${i}" aria-label="${esc(a.n)}"><img src="${bustSrc(i)}" alt="" draggable="false"></button>`).join('');
+  const AV_ORDER = [12, 0, 1, 2, 10, 11, 13, 3, 4, 5, 6, 7, 8, 9].filter(i => i < AVATARS.length);
+  $('avGrid').innerHTML = AV_ORDER.map(i => { const a = AVATARS[i]; return `<button class="avbtn bustbtn ${i === myAvatar ? 'on' : ''}" data-av="${i}" aria-label="${esc(a.n)}"><img src="${bustSrc(i)}" alt="" draggable="false"></button>`; }).join('');
   $('avName').textContent = '· ' + AVATARS[myAvatar].n;
 }
 renderAvatarGrid();
