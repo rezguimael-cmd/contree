@@ -19,16 +19,13 @@
   // Personnages : image de face (obligatoire) et de côté (facultative, tournée vers la droite).
   // f / fs = position du visage dans l'image carrée (centre x, centre y, largeur), en fraction.
   const AV = [
-    { n: 'Moks', front: 'chauve-face.png', side: 'chauve-cote.png', f: { x: .5, y: .35, w: .34 }, fs: { x: .54, y: .36, w: .32 } },
-    { n: 'RimK', front: 'karim-face.png', side: 'karim-cote.png', f: { x: .5, y: .31, w: .28 }, fs: { x: .545, y: .29, w: .27 } },
-    { n: 'HankMoody', front: 'tonton-face.png', side: 'tonton-cote.png', f: { x: .50, y: .36, w: .30 }, fs: { x: .42, y: .44, w: .28 } },
-    { n: 'Le Shérif', front: 'b1.png' }, { n: 'Le Sans-Dents', front: 'b2.png' }, { n: 'Le Trappeur', front: 'b3.png' },
-    { n: 'La Punk', front: 'b4.png' }, { n: 'La Duchesse', front: 'b6.png' },
-    { n: 'Catrina', front: 'b7.png' }, { n: 'La Diva', front: 'b10.png' },
-    { n: 'Nano', front: 'nano-face.png', side: 'nano-cote.png', f: { x: .51, y: .33, w: .30 }, fs: { x: .38, y: .43, w: .27 } },
-    { n: 'Pitcha', front: 'pitcha-face.png', side: 'pitcha-cote.png', f: { x: .505, y: .33, w: .29 }, fs: { x: .41, y: .40, w: .28 } },
-    { n: 'Maël', front: 'mael-face.png', side: 'mael-cote.png', f: { x: .51, y: .43, w: .31 }, fs: { x: .50, y: .41, w: .30 } },
-    { n: 'Zeph', front: 'zeph-face.png', side: 'zeph-cote.png', f: { x: .51, y: .40, w: .33 }, fs: { x: .50, y: .37, w: .33 } },
+    { n: 'Moks', x: 'chauve', front: 'chauve-face.png', side: 'chauve-cote.png', f: { x: .5, y: .35, w: .34 }, fs: { x: .54, y: .36, w: .32 } },
+    { n: 'RimK', x: 'karim', front: 'karim-face.png', side: 'karim-cote.png', f: { x: .5, y: .31, w: .28 }, fs: { x: .545, y: .29, w: .27 } },
+    { n: 'HankMoody', x: 'tonton', front: 'tonton-face.png', side: 'tonton-cote.png', f: { x: .50, y: .36, w: .30 }, fs: { x: .42, y: .44, w: .28 } },
+    { n: 'Nano', x: 'nano', xs: 1, front: 'nano-face.png', side: 'nano-cote.png', f: { x: .51, y: .33, w: .30 }, fs: { x: .38, y: .43, w: .27 } },
+    { n: 'Pitcha', x: 'pitcha', front: 'pitcha-face.png', side: 'pitcha-cote.png', f: { x: .505, y: .33, w: .29 }, fs: { x: .41, y: .40, w: .28 } },
+    { n: 'Maël', x: 'mael', front: 'mael-face.png', side: 'mael-cote.png', f: { x: .51, y: .43, w: .31 }, fs: { x: .50, y: .41, w: .30 } },
+    { n: 'Zeph', x: 'zeph', front: 'zeph-face.png', side: 'zeph-cote.png', f: { x: .51, y: .40, w: .33 }, fs: { x: .50, y: .37, w: .33 } },
   ];
   const heart = (x, y, s) => `<path d="M${x} ${y + s * .9} C${x - s * 1.6} ${y - s * .2} ${x - s * .8} ${y - s * 1.3} ${x} ${y - s * .4} C${x + s * .8} ${y - s * 1.3} ${x + s * 1.6} ${y - s * .2} ${x} ${y + s * .9}Z" fill="#e8264a" stroke="#fff" stroke-width="1.2"/>`;
   const MOOD = {
@@ -52,6 +49,14 @@
     if (side && a.side) return { src: `/chars/${a.side}`, face: a.fs || FACE_DEFAULT, sided: true };
     return { src: `/chars/${a.front}`, face: a.f || FACE_DEFAULT, sided: false };
   };
+  // Vraies expressions du visage (images x/<nom>-<expr>.webp, alignées sur la pose de face, ou de côté si xs)
+  const EXPRS = ['hurt', 'disgust', 'angry', 'laugh', 'love', 'shock'];
+  window.exprPose = (i, e) => {
+    const a = AV[idx(i)];
+    if (!a.x || !EXPRS.includes(e)) return null;
+    return { src: `/chars/x/${a.x}-${e}.webp`, face: (a.xs ? a.fs : a.f) || FACE_DEFAULT, sided: !!a.xs };
+  };
+  window.preloadExpr = i => { const a = AV[idx(i)]; if (a.x) for (const e of EXPRS) new Image().src = `/chars/x/${a.x}-${e}.webp`; };
   window.moodSVG = mood => (mood && MOOD[mood] ? `<svg class="moodfx" viewBox="0 0 100 100">${MOOD[mood]}</svg>` : '');
   window.AVATARS = AV;
   window.avatarSVG = avatarSVG;

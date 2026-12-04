@@ -14,7 +14,7 @@ const rooms = new Map(); // code -> { game, clients:Set<{pid,res}>, last }
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json',
-  '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon',
+  '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon',
 };
 
 function newCode() {
@@ -116,7 +116,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/' || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(PUBLIC, 'index.html');
     res.writeHead(200, {
       'Content-Type': MIME[path.extname(file)] || 'application/octet-stream',
-      'Cache-Control': file.endsWith('.png') ? 'public, max-age=86400' : 'no-cache',
+      'Cache-Control': /\.(png|webp)$/.test(file) ? 'public, max-age=86400' : 'no-cache',
     });
     fs.createReadStream(file).pipe(res);
   } catch (e) {

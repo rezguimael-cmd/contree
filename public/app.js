@@ -57,7 +57,7 @@ $('name').value = store.get('name') || '';
 let myAvatar = +store.get('avatar');
 if (!(myAvatar >= 0 && myAvatar < AVATARS.length)) { myAvatar = Math.floor(Math.random() * AVATARS.length); store.set('avatar', myAvatar); }
 function renderAvatarGrid() {
-  const AV_ORDER = [12, 0, 1, 2, 10, 11, 13, 3, 4, 5, 6, 7, 8, 9].filter(i => i < AVATARS.length);
+  const AV_ORDER = AVATARS.map((_, i) => i);
   $('avGrid').innerHTML = AV_ORDER.map(i => { const a = AVATARS[i]; return `<button class="avbtn bustbtn ${i === myAvatar ? 'on' : ''}" data-av="${i}" aria-label="${esc(a.n)}"><img src="${bustSrc(i)}" alt="" draggable="false"></button>`; }).join('');
   $('avName').textContent = '· ' + AVATARS[myAvatar].n;
 }
@@ -218,11 +218,22 @@ function renderFig(seat, p, mood) {
   if (!fig) return;
   const off = p && !p.online && !p.bot;
   fig.className = `fig f${rel(seat)} ${S.turn === seat ? 'turn' : ''} ${off ? 'off' : ''}`;
+  if (p && window.preloadExpr && !(fig._pre || (fig._pre = {}))[p.avatar]) { fig._pre[p.avatar] = 1; preloadExpr(p.avatar); }
   // à gauche : pose de côté tournée vers la table ; à droite : la même en miroir
-  const r = rel(seat), pose = p ? seatPose(p.avatar, r === 1 || r === 3) : null;
+  // Pendant une réaction, on affiche la vraie expression (le perso se tourne vers nous)
+  const r = rel(seat), x = fig._xpr && p && fig._xpr.av === p.avatar && fig._xpr.until > Date.now() ? fig._xpr : null;
+  const pose = x ? x.pose : p ? seatPose(p.avatar, r === 1 || r === 3) : null;
   const flip = !!(pose && pose.sided && r === 1);
-  const html = p ? `<img class="m-${mood || 'none'} ${flip ? 'flip' : ''}" src="${pose.src}" alt="" draggable="false">` : '';
-  if (setHTML(fig, html)) { const im = fig.firstChild; if (im) im.onload = () => placeFace(seat); }
+  const html = p ? `<img class="m-${x ? 'none' : mood || 'none'} ${flip ? 'flip' : ''}" src="${pose.src}" alt="" draggable="false">` : '';
+  const old = fig.firstChild && fig.firstChild.tagName === 'IMG' ? fig.firstChild : null;
+  if (setHTML(fig, html)) {
+    const im = fig.firstChild; if (im) im.onload = () => placeFace(seat);
+    // fondu entre l'ancienne et la nouvelle image (expression)
+    if (old && im && old.src !== im.src) {
+      old.classList.add('xfade'); fig.appendChild(old);
+      old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: x ? 90 : 260, fill: 'forwards' }).onfinish = () => old.remove();
+    }
+  }
   fig._face = pose ? (flip ? { ...pose.face, x: 1 - pose.face.x } : pose.face) : null;
   placeFace(seat);
 }
@@ -575,9 +586,22 @@ function flies(seat, n, ms = 2400) {
     s.animate(frames, { duration: 1100, iterations: Math.ceil(ms / 1100) }).onfinish = () => s.remove();
   }
 }
+// Vraie expression du visage (image) pendant ms, avec retour à la pose normale
+const MOOD_EXPR = { hurt: 'hurt', love: 'love', angry: 'angry', happy: 'laugh', disgust: 'disgust', shock: 'shock' };
+function setExpr(seat, e, ms) {
+  const p = S.players[seat], fig = $('fig' + rel(seat));
+  if (!p || !fig || !window.exprPose) return false;
+  const pose = exprPose(p.avatar, e); if (!pose) return false;
+  fig._xpr = { pose, av: p.avatar, until: Date.now() + ms };
+  renderFig(seat, p, null);
+  clearTimeout(fig._xt); fig._xt = setTimeout(() => { if (S && S.players[seat]) renderFig(seat, S.players[seat], null); }, ms + 30);
+  return true;
+}
 function setMood(seat, mood, ms = 1800) {
   const av = $('pl' + rel(seat)).querySelector('.av'), p = S.players[seat];
   if (!av || !p) return;
+  if (setExpr(seat, MOOD_EXPR[mood] || 'hurt', ms)) return;
+  if (!['hurt', 'love', 'angry', 'happy'].includes(mood)) mood = mood === 'shock' ? 'hurt' : 'angry';
   av._mood = mood; av._moodUntil = Date.now() + ms;
   setHTML(av, moodSVG(mood));
   const im = $('fig' + rel(seat)).querySelector('img'); if (im) im.className = 'm-' + mood + (im.classList.contains('flip') ? ' flip' : '');
@@ -660,131 +684,103 @@ function dizzy(seat, ms = 2200) {
   }
 }
 
+// Éclaboussure réaliste (image détourée) collée sur le visage : impact écrasé, puis elle glisse et coule
+function decal(t, name, o = {}) {
+  const { k = 1.3, dx = 0, dy = 0, rot = rnd(-14, 14), slide = 16, ms = 3600, delay = 0, L = faceLayer(t, ms + delay) } = o;
+  const im = document.createElement('img');
+  im.src = `/fx/splat-${name}.webp`; im.alt = ''; im.className = 'decal';
+  im.style.cssText = `left:${50 + dx * 100 - k * 50}%;top:${50 + dy * 100 - k * 50}%;width:${k * 100}%;height:${k * 100}%`;
+  L.free.appendChild(im);
+  anim(im, [
+    { transform: `rotate(${rot}deg) scale(.2)`, opacity: .5 },
+    { transform: `rotate(${rot}deg) scale(1.2,.86)`, opacity: 1, offset: .04 },
+    { transform: `rotate(${rot}deg) scale(.97,1.03)`, offset: .09 },
+    { transform: `rotate(${rot}deg) scale(1)`, offset: .14 },
+    { transform: `rotate(${rot}deg) translateY(${slide}%) scale(1,1.1)` },
+  ], { duration: ms, delay, easing: 'cubic-bezier(.45,0,.9,.7)', fill: 'both' });
+  return L;
+}
+// Le projectile s'écrase : il s'aplatit contre le visage et disparaît
+function squashOut(s, ms = 140) {
+  s.animate([{ transform: `${s._end} scale(1)`, opacity: 1 }, { transform: `${s._end} scale(1.45,.45)`, opacity: 0 }], { duration: ms, easing: 'ease-in', fill: 'forwards' }).onfinish = () => s.remove();
+}
 const IMPACT = {
   tomato: (t, c, s) => {
-    s.remove();
-    const L = faceLayer(t, 3600);
-    // pulpe écrasée sur le visage, avec pépins, qui glisse lentement
-    const pulp = layerSVG(L.clip, `<g><path d="${blobPath(50, 50, 30)}" fill="#c81e1e"/><path d="${blobPath(50, 50, 30)}" fill="url(#gS)"/><path d="${blobPath(50, 50, 17)}" fill="#e8463a"/>` +
-      Array.from({ length: 9 }, () => `<ellipse cx="${rnd(34, 66)}" cy="${rnd(36, 64)}" rx="1.8" ry="1.1" fill="#f6d77a" transform="rotate(${rnd(0, 180)})"/>`).join('') +
-      `<path d="M30 62 Q34 84 38 96 L44 96 Q40 80 42 62Z M56 64 Q60 86 58 98 L64 98 Q66 84 62 64Z" fill="#c81e1e"/><ellipse cx="40" cy="40" rx="7" ry="4" fill="#fff" opacity=".5"/></g>`);
-    pulp.style.cssText = 'position:absolute;inset:0;width:100%;height:100%';
-    anim(pulp, [{ transform: 'scale(.3)', opacity: .7 }, { transform: 'scale(1.15,.9)', opacity: 1, offset: .08 }, { transform: 'scale(1)', offset: .15 }, { transform: 'translateY(16%) scaleY(1.12)' }], { duration: 3200, easing: 'ease-in', fill: 'forwards' });
-    const peel = layerSVG(L.free, '<path d="M20 40 Q50 10 80 40 Q70 60 50 56 Q30 60 20 40Z" fill="#d62828"/><path d="M50 30 l-8 -8 l3 9 l-10 0 l9 5 l-5 7 l11 -5 l11 5 l-5 -7 l9 -5 l-10 0 l3 -9Z" fill="#2f8a3a"/>');
-    peel.setAttribute('style', 'position:absolute;left:55%;top:5%;width:40%;height:40%;overflow:visible');
-    anim(peel, [{ transform: 'translate(0,0) rotate(0)', opacity: 1 }, { transform: 'translate(40%,-40%) rotate(60deg)', offset: .3 }, { transform: 'translate(90%,250%) rotate(220deg)', opacity: 0 }], { duration: 1400, easing: 'cubic-bezier(.3,0,.8,1)', fill: 'forwards' });
-    dripDrops(L.free, '#c81e1e', 4);
-    burst(c.x, c.y, ['#d62828', '#ff4b4b', '#f6d77a'], 14, { spread: 80 });
-    comic(t, 'SPLASH!', '#ff4b4b');
+    squashOut(s);
+    decal(t, 'tomato', { k: 1.35, dy: .05 });
+    burst(c.x, c.y, ['#c81e1e', '#e8463a', '#a01010', '#f6d77a'], 18, { spread: 90, up: 20, grav: 140, size: 9 });
+    return true;
   },
   egg: (t, c, s) => {
-    s.remove();
-    const L = faceLayer(t, 3800);
-    // coquille qui éclate sur le front, le jaune coule du front au menton
-    burst(c.x, c.y - L.r.height * .35, [FX_ART.shell()], 5, { spread: 55, up: 60, grav: 130, size: 20 });
-    const yolk = layerSVG(L.clip, `<path d="${blobPath(50, 30, 20)}" fill="#fff8e6" opacity=".85"/><circle cx="50" cy="30" r="10" fill="#f5a800"/><circle cx="50" cy="30" r="10" fill="url(#gS)"/><ellipse cx="46" cy="26" rx="3.5" ry="2" fill="#fff" opacity=".7"/>`);
-    yolk.style.cssText = 'position:absolute;inset:0;width:100%;height:100%';
-    anim(yolk, [{ transform: 'translateY(-30%) scale(.4)' }, { transform: 'translateY(0) scale(1.1,.9)', offset: .08 }, { transform: 'translateY(4%) scaleY(1.1)', offset: .3 }, { transform: 'translateY(40%) scaleY(1.5)' }], { duration: 3300, easing: 'ease-in', fill: 'forwards' });
-    const trail = layerSVG(L.clip, '<rect x="44" y="30" width="12" height="60" rx="6" fill="#f5c400" opacity=".55"/>');
-    trail.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;transform-origin:50% 30%';
-    anim(trail, [{ transform: 'scaleY(0)' }, { transform: 'scaleY(0)', offset: .25 }, { transform: 'scaleY(1)' }], { duration: 3300, fill: 'forwards' });
-    dripDrops(L.free, '#f5b800', 3, 42, 58, 1800);
-    comic(t, 'CRAC!', '#ffd23f');
+    squashOut(s, 110);
+    // la coquille éclate sur le front, le jaune et le blanc coulent jusqu'au menton
+    decal(t, 'egg', { k: 1.15, dy: -.18, slide: 38, ms: 4200, rot: rnd(-8, 8) });
+    burst(c.x, c.y - 20, ['#f4ead8', '#fffaf0', '#e9dcc4'], 10, { spread: 70, up: 55, grav: 160, size: 11, spin: 400 });
+    burst(c.x, c.y - 10, ['#f5b800', '#fff3c4'], 8, { spread: 60, up: 20, grav: 160, size: 7 });
+    return true;
   },
   poop: (t, c, s) => {
-    // il atterrit sur le crâne, reste posé avec les mouches, puis glisse sur le visage
-    const r = avatarRect(t), top = s._dy - r.height * .48;
+    // il atterrit sur le crâne, reste posé avec les mouches, puis glisse et s'écrase sur le visage
+    const r = avatarRect(t), top = s._dy - r.height * .5;
     s.animate([
       { transform: `${s._end} scale(1.3,.6)` },
       { transform: `translate(${s._dx}px,${top}px) scale(1.25,.75)`, offset: .06 },
       { transform: `translate(${s._dx}px,${top}px) scale(.95,1.08)`, offset: .12 },
-      { transform: `translate(${s._dx}px,${top}px) scale(1)`, offset: .45 },
-      { transform: `translate(${s._dx}px,${s._dy - r.height * .05}px) scale(1.15,.85) rotate(-6deg)`, offset: .78 },
-      { transform: `translate(${s._dx}px,${s._dy + r.height * .7}px) scale(1,.8) rotate(-20deg)`, opacity: 0 },
-    ], { duration: 3400, easing: 'ease-in-out' }).onfinish = () => s.remove();
-    flies(t, 3, 3400);
-    const L = faceLayer(t, 4200);
-    const smear = layerSVG(L.clip, `<path d="M28 0 Q50 8 72 0 L74 70 Q62 80 56 72 Q50 86 44 72 Q36 82 26 70Z" fill="#6a3a14" opacity=".9"/><path d="M28 0 Q50 8 72 0 L74 70 Q62 80 56 72 Q50 86 44 72 Q36 82 26 70Z" fill="url(#gS)"/><path d="M38 10 Q40 40 36 60" stroke="#a06a3a" stroke-width="3" fill="none" opacity=".6"/>`);
-    smear.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;transform-origin:50% 0';
-    anim(smear, [{ transform: 'scaleY(0)' }, { transform: 'scaleY(0)', offset: .4 }, { transform: 'scaleY(.35)', offset: .6 }, { transform: 'scaleY(1)' }], { duration: 2700, fill: 'forwards' });
-    dripDrops(L.free, '#6a3a14', 3, 36, 64, 2400);
-    comic(t, 'PLOF!', '#c8955a');
+      { transform: `translate(${s._dx}px,${top}px) scale(1)`, offset: .42 },
+      { transform: `translate(${s._dx}px,${s._dy - r.height * .1}px) scale(1.2,.8) rotate(-8deg)`, offset: .6 },
+      { transform: `translate(${s._dx}px,${s._dy + r.height * .2}px) scale(1.6,.3) rotate(-8deg)`, opacity: 0, offset: .66 },
+      { transform: `translate(${s._dx}px,${s._dy + r.height * .2}px) scale(1.6,.3)`, opacity: 0 },
+    ], { duration: 3600, easing: 'ease-in-out', fill: 'forwards' }).onfinish = () => s.remove();
+    flies(t, 3, 4200);
+    decal(t, 'poop', { k: 1.3, dy: .02, slide: 22, ms: 2600, delay: 2100 });
+    setTimeout(() => burst(c.x, c.y, ['#6a3a14', '#4a2a0c', '#8a5a2a'], 12, { spread: 70, up: 10, grav: 150, size: 9 }), 2200);
     return true;
   },
   beer: (t, c, s) => {
-    s.animate([{ transform: `${s._end} rotate(0)` }, { transform: `${s._end} rotate(-120deg) translateY(-10px)`, offset: .4 }, { transform: `${s._end} rotate(-140deg) translateY(30px)`, opacity: 0 }], { duration: 700 }).onfinish = () => s.remove();
-    const L = faceLayer(t, 3400);
-    const wet = layerSVG(L.clip, `<rect width="100" height="100" fill="#e8a31a" opacity=".38"/>` + Array.from({ length: 7 }, () => `<circle cx="${rnd(25, 75)}" cy="${rnd(20, 50)}" r="${rnd(4, 9)}" fill="#fffaf0" opacity=".9"/>`).join('') +
-      Array.from({ length: 8 }, () => { const x = rnd(22, 78); return `<path d="M${x} ${rnd(35, 55)} q2 ${rnd(15, 30)} 0 ${rnd(30, 45)}" stroke="#f2b52a" stroke-width="2.5" opacity=".8" fill="none"/>`; }).join(''));
-    wet.style.cssText = 'position:absolute;inset:0;width:100%;height:100%';
-    anim(wet, [{ transform: 'translateY(-60%)', opacity: 0 }, { transform: 'translateY(0)', opacity: 1, offset: .12 }, { transform: 'translateY(8%)' }], { duration: 3000, fill: 'forwards' });
-    dripDrops(L.free, '#f2b52a', 6, 25, 75, 500);
-    burst(c.x, c.y - 10, [FX_ART.drop('#f2b52a'), FX_ART.drop('#ffe08a'), '#ffffff'], 16, { spread: 90, up: 60, spin: 0 });
-    comic(t, 'SPLOUCH!', '#ffd23f');
+    // la chope se renverse sur la tête
+    s.animate([{ transform: `${s._end} rotate(0)` }, { transform: `${s._end} translateY(-30px) rotate(-150deg)`, offset: .35 }, { transform: `${s._end} translateY(-20px) rotate(-170deg)`, offset: .7 }, { transform: `${s._end} translateY(40px) rotate(-200deg)`, opacity: 0 }], { duration: 1100, fill: 'forwards' }).onfinish = () => s.remove();
+    decal(t, 'beer', { k: 1.45, dy: -.05, slide: 26, ms: 3600, delay: 250 });
+    setTimeout(() => burst(c.x, c.y - 20, ['#f2b52a', '#ffe08a', '#fffaf0'], 22, { spread: 100, up: 40, grav: 170, size: 8, spin: 0 }), 260);
     return true;
   },
   dart: (t, c, s) => {
-    burst(c.x, c.y - 14, [FX_ART.spark('#fff')], 5, { spread: 40, grav: 0, size: 14 }); comic(t, 'TCHAK!', '#fff', 20);
+    burst(c.x, c.y - 14, ['#ffffff', '#ffe27a'], 6, { spread: 30, grav: 0, size: 5 });
     const k = s.animate([{ transform: `${s._end} rotate(0)` }, { transform: `${s._end} rotate(9deg)` }, { transform: `${s._end} rotate(-7deg)` }, { transform: `${s._end} rotate(4deg)` }, { transform: `${s._end} rotate(0)` }], { duration: 450, iterations: 3 });
     k.onfinish = () => setTimeout(() => s.animate([{ opacity: 1, transform: s._end }, { opacity: 0, transform: s._end }], { duration: 400, fill: 'forwards' }).onfinish = () => s.remove(), 1000);
     return true;
   },
   rose: (t, c, s) => {
-    // la rose finit entre les dents
+    // la rose finit entre les dents, les pétales tombent
     const r = avatarRect(t);
-    s.animate([{ transform: `${s._end} rotate(0) scale(1)` }, { transform: `translate(${s._dx + r.width * .05}px,${s._dy + r.height * .18}px) rotate(-70deg) scale(.75)`, offset: .15 }, { transform: `translate(${s._dx + r.width * .05}px,${s._dy + r.height * .18}px) rotate(-70deg) scale(.75)`, offset: .9 }, { transform: `translate(${s._dx + r.width * .05}px,${s._dy + r.height * .5}px) rotate(-90deg) scale(.7)`, opacity: 0 }],
+    s.animate([{ transform: `${s._end} rotate(0) scale(1)` }, { transform: `translate(${s._dx + r.width * .05}px,${s._dy + r.height * .2}px) rotate(-70deg) scale(.75)`, offset: .15 }, { transform: `translate(${s._dx + r.width * .05}px,${s._dy + r.height * .2}px) rotate(-70deg) scale(.75)`, offset: .9 }, { transform: `translate(${s._dx + r.width * .05}px,${s._dy + r.height * .5}px) rotate(-90deg) scale(.7)`, opacity: 0 }],
       { duration: 3000, easing: 'ease-out' }).onfinish = () => s.remove();
-    burst(c.x, c.y - 10, [FX_ART.petal('#c8102e'), FX_ART.petal('#e8264a')], 10, { spread: 70, up: 50, grav: 80, dur: 1700, size: 15 });
-    burst(c.x, c.y - 20, [FX_ART.heart()], 5, { spread: 30, up: 70, grav: -40, dur: 1600, size: 15, spin: 20 });
+    decal(t, 'rose', { k: 1.5, dy: -.1, slide: 60, ms: 2600, rot: rnd(-30, 30) });
     return true;
   },
   kiss: (t, c, s) => {
-    s.remove();
-    const L = faceLayer(t, 3400);
-    const mark = layerSVG(L.clip, '<g transform="translate(66 64) rotate(-20) scale(.24) translate(-50 -50)" opacity=".9">' + THROW_ART.kiss.svg.replace(/^<svg[^>]*>|<\/svg>$/g, '') + '</g>');
-    mark.style.cssText = 'position:absolute;inset:0;width:100%;height:100%';
-    anim(mark, [{ transform: 'scale(1.6)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: 300, easing: 'cubic-bezier(.34,1.56,.64,1)' });
-    burst(c.x, c.y - 20, [FX_ART.heart(), FX_ART.heart('#ff7ab6')], 6, { spread: 35, up: 60, grav: -40, dur: 1400, size: 15, spin: 20 });
-    comic(t, 'SMACK!', '#ff7ab6');
+    squashOut(s, 120);
+    decal(t, 'kiss', { k: .55, dx: .2, dy: .12, rot: -18, slide: 0, ms: 3200 });
     return true;
   },
   champagne: (t, c, s) => {
     s.animate([{ transform: `${s._end} rotate(-10deg)` }, { transform: `${s._end} rotate(10deg)` }], { duration: 90, iterations: 5, direction: 'alternate' }).onfinish = () => {
       burst(c.x, c.y - 30, [FX_ART.cork()], 1, { spread: 10, up: 140, grav: 220, size: 18, dur: 1100 });
-      const L = faceLayer(t, 3000);
-      const foam = layerSVG(L.clip, Array.from({ length: 14 }, () => `<circle cx="${rnd(18, 82)}" cy="${rnd(15, 75)}" r="${rnd(4, 10)}" fill="#fffbe8" opacity="${rnd(.7, .95)}"/>`).join(''));
-      foam.style.cssText = 'position:absolute;inset:0;width:100%;height:100%';
-      anim(foam, [{ transform: 'scale(.2)', opacity: 0 }, { transform: 'scale(1.1)', opacity: 1, offset: .15 }, { transform: 'translateY(10%)' }], { duration: 2600, fill: 'forwards' });
-      dripDrops(L.free, '#fff6d0', 4);
-      burst(c.x, c.y, ['#e8264a', '#3fa9f5', '#f2c14e', '#7ed957', '#c77dff'], 26, { spread: 110, up: 60, grav: 120, dur: 1400 });
-      comic(t, 'POP!', '#f2c14e');
+      decal(t, 'champagne', { k: 1.5, slide: 20, ms: 3000 });
+      burst(c.x, c.y, ['#fffbe8', '#fff6d0', '#f2e6b0'], 24, { spread: 110, up: 50, grav: 150, size: 7, dur: 1300 });
       s.animate([{ opacity: 1, transform: s._end }, { opacity: 0, transform: `${s._end} translateY(20px)` }], { duration: 500, fill: 'forwards' }).onfinish = () => s.remove();
     };
     return true;
   },
   francesinha: (t, c, s) => {
-    s.remove();
-    const L = faceLayer(t, 4200);
-    // la sauce gicle, puis le fromage fondu recouvre la tête et coule en longs filets
-    const sauce = layerSVG(L.clip, `<path d="${blobPath(50, 62, 26)}" fill="#c2410c" opacity=".9"/><path d="${blobPath(50, 62, 26)}" fill="url(#gS)"/>`);
-    sauce.style.cssText = 'position:absolute;inset:0;width:100%;height:100%';
-    anim(sauce, [{ transform: 'scale(.2)', opacity: 0 }, { transform: 'scale(1.1)', opacity: 1, offset: .1 }, { transform: 'translateY(10%)' }], { duration: 3600, fill: 'forwards' });
-    const cheese = layerSVG(L.free, `<g><path d="M-4 34 Q0 -4 50 -6 Q100 -4 104 34 V36 Q94 38 92 50 Q90 58 86 50 Q82 40 76 42 Q72 68 67 70 Q62 68 60 46 Q56 40 50 44 Q47 78 42 80 Q37 78 36 48 Q32 40 26 44 Q22 58 18 56 Q14 48 10 38 Q2 36 -4 38Z" fill="#ffc935"/>
-      <path d="M-4 34 Q0 -4 50 -6 Q100 -4 104 34 V36 Q94 38 92 50 Q90 58 86 50 Q82 40 76 42 Q72 68 67 70 Q62 68 60 46 Q56 40 50 44 Q47 78 42 80 Q37 78 36 48 Q32 40 26 44 Q22 58 18 56 Q14 48 10 38 Q2 36 -4 38Z" fill="url(#gS)"/>
-      <path d="M10 14 Q40 6 70 12" stroke="#fff6c8" stroke-width="4" fill="none" stroke-linecap="round" opacity=".8"/><ellipse cx="40" cy="70" rx="2" ry="4" fill="#fff6c8" opacity=".7"/></g>`);
-    cheese.setAttribute('style', 'position:absolute;left:-8%;top:-12%;width:116%;height:116%;overflow:visible;transform-origin:50% 0');
-    anim(cheese, [{ transform: 'translateY(-70%) scaleY(.4)', opacity: 0 }, { transform: 'translateY(0) scaleY(.85)', opacity: 1, offset: .12 }, { transform: 'translateY(4%) scaleY(1.05)', offset: .5 }, { transform: 'translateY(10%) scaleY(1.45)' }],
-      { duration: 3900, easing: 'ease-in', fill: 'forwards' });
-    dripDrops(L.free, '#ffc935', 4, 30, 70, 1200);
-    dripDrops(L.free, '#c2410c', 3, 25, 75, 700);
-    burst(c.x, c.y, ['#c2410c', '#ffc935', '#e9b878'], 16, { spread: 80, up: 40 });
-    comic(t, 'SPLATCH!', '#ffc935');
+    squashOut(s, 160);
+    decal(t, 'francesinha', { k: 1.45, dy: -.04, slide: 30, ms: 4200 });
+    burst(c.x, c.y, ['#c2410c', '#ffc935', '#e9b878'], 16, { spread: 80, up: 30, grav: 150, size: 9 });
     return true;
   },
   finger: (t, c, s) => {
-    const big = sticker(t, THROW_ART.finger.svg, 0, -4, 0, 70, 1300);
-    big.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.25) translateY(-4px)' }, { transform: 'scale(1)' }], { duration: 260, iterations: 4, delay: 300 });
-    burst(c.x, c.y - 24, ['💢'], 4, { spread: 50, grav: 0, size: 18 }); comic(t, 'TIENS !', '#ff4b4b', 26); shake($('room'), true); s.remove(); return true;
+    const big = sticker(t, THROW_ART.finger.svg, 0, -4, 0, 80, 1300);
+    big.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.2) translateY(-4px)' }, { transform: 'scale(1)' }], { duration: 260, iterations: 4, delay: 300 });
+    s.remove(); return true;
   },
   toy: (t, c, s) => {
     // rebond façon gélatine, puis une bosse pousse sur le front et le joueur est sonné
@@ -796,12 +792,8 @@ const IMPACT = {
       { transform: `translate(${s._dx + bx * .7}px,${s._dy - 40}px) rotate(${bx * 5}deg) scale(1.15,.9)`, offset: .65 },
       { transform: `translate(${s._dx + bx}px,${s._dy + 60}px) rotate(${bx * 7}deg) scale(1)`, opacity: 0 },
     ], { duration: 1200, easing: 'cubic-bezier(.3,.6,.5,1)' }).onfinish = () => s.remove();
-    const L = faceLayer(t, 2800);
-    const bump = layerSVG(L.free, '<ellipse cx="50" cy="50" rx="40" ry="34" fill="#e8846a"/><ellipse cx="50" cy="50" rx="40" ry="34" fill="url(#gS)"/><ellipse cx="38" cy="36" rx="12" ry="8" fill="#fff" opacity=".55"/>');
-    bump.setAttribute('style', 'position:absolute;left:38%;top:20%;width:24%;height:22%;overflow:visible;transform-origin:50% 100%');
-    anim(bump, [{ transform: 'scale(0)' }, { transform: 'scale(1.4)', offset: .2 }, { transform: 'scale(1)', offset: .35 }, { transform: 'scale(1.1)' }], { duration: 2400, easing: 'ease-out', fill: 'forwards' });
     dizzy(t, 2400);
-    comic(t, 'BOING!', '#c77dff'); return true;
+    return true;
   },
   peach: (t, c, s) => {
     const bx = rnd(-60, 60);
@@ -810,13 +802,11 @@ const IMPACT = {
       { transform: `translate(${s._dx + bx * .5}px,${s._dy - 70}px) rotate(${bx * 3}deg)`, offset: .45 },
       { transform: `translate(${s._dx + bx}px,${s._dy + 60}px) rotate(${bx * 6}deg)`, opacity: 0 },
     ], { duration: 900, easing: 'cubic-bezier(.3,.6,.5,1)' }).onfinish = () => s.remove();
-    const L = faceLayer(t, 2600);
-    const red = layerSVG(L.clip, '<ellipse cx="30" cy="62" rx="14" ry="10" fill="#ff3b3b" opacity=".45"/><ellipse cx="70" cy="62" rx="14" ry="10" fill="#ff3b3b" opacity=".45"/>');
-    red.style.cssText = 'position:absolute;inset:0;width:100%;height:100%';
-    burst(c.x, c.y, ['#ffb07c', '#ff9a6a'], 8, { spread: 50 }); comic(t, 'PAF!', '#ff9a6a'); return true;
+    decal(t, 'peach', { k: .8, dx: rnd(-.15, .15), dy: .05, slide: 18, ms: 2600 });
+    return true;
   },
 };
-const HIT_MOOD = { rose: 'love', kiss: 'love', finger: 'angry', champagne: 'happy' };
+const HIT_MOOD = { rose: 'love', kiss: 'love', finger: 'angry', champagne: 'happy', poop: 'disgust', francesinha: 'disgust', beer: 'shock', toy: 'shock' };
 const STRONG = { toy: 1, peach: 1, egg: 1, tomato: 1, poop: 1, francesinha: 1 };
 function throwAt(from, to, id) {
   const art = THROW_ART[id]; if (!art) return;

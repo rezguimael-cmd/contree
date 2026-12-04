@@ -11,7 +11,8 @@ const PLAIN_PTS = { A: 11, T: 10, K: 4, Q: 3, J: 2, '9': 0, '8': 0, '7': 0 };
 const REACTIONS = ['😂', '😎', '😡', '😭', '👏', '🔥', '🤠', '🙏', '😱', '🤔', '😘', '💪', '🖕'];
 const THROWS = ['tomato', 'egg', 'beer', 'poop', 'dart', 'rose', 'kiss', 'champagne', 'francesinha', 'finger', 'toy', 'peach'];
 const BOT_LEVELS = ['facile', 'normal', 'expert'];
-const AVATAR_COUNT = 14;
+const AVATAR_COUNT = 7;
+const AVATAR_NAMES = ['Moks', 'RimK', 'HankMoody', 'Nano', 'Pitcha', 'Maël', 'Zeph'];
 const cleanPhoto = p => (typeof p === 'string' && p.length < 70000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(p)) ? p : null;
 const cleanAvatar = a => { a = Number(a); return Number.isInteger(a) && a >= 0 && a < AVATAR_COUNT ? a : 0; };
 const BID_VALUES = [80, 90, 100, 110, 120, 130, 140, 150, 160, 250]; // 250 = capot
@@ -148,8 +149,9 @@ class Game {
         if (!isHost) throw new Error("Seul l'hôte peut ajouter un robot.");
         const to = a.seat | 0;
         if (to < 0 || to > 3 || this.players[to]) throw new Error('Place prise.');
-        const names = ['Robot Marcel', 'Robot Josette', 'Robot Gégé', 'Robot Paulette'];
-        this.players[to] = { pid: 'bot' + to + Date.now(), name: names[to], avatar: [10, 11, 2, 13, 0, 1, 12, 8, 3, 9, 4, 6, 5, 7].find(v => !this.players.some(p => p && p.avatar === v)) ?? 4, bot: true, online: true };
+        // le robot prend un perso libre et porte son nom
+        const av = [3, 4, 2, 6, 0, 1, 5].find(v => !this.players.some(p => p && p.avatar === v)) ?? (to % AVATAR_COUNT);
+        this.players[to] = { pid: 'bot' + to + Date.now(), name: AVATAR_NAMES[av] + ' (robot)', avatar: av, bot: true, online: true };
         this.scheduleBot(); break;
       }
       case 'kick': {
@@ -158,7 +160,7 @@ class Game {
         if (!p || p.pid === pid) throw new Error('Impossible.');
         if (this.phase === 'lobby') this.players[to] = null;
         else { // en cours de partie : un robot prend le relais
-          this.players[to] = { pid: 'bot' + to + Date.now(), name: 'Robot (' + p.name + ')', avatar: 4, bot: true, online: true };
+          this.players[to] = { pid: 'bot' + to + Date.now(), name: p.name.slice(0, 8) + ' (robot)', avatar: p.avatar, bot: true, online: true };
           this.scheduleBot();
         }
         break;
@@ -223,6 +225,8 @@ class Game {
     this.phase = 'bidding';
     this.turn = (this.dealer + 1) % 4;
     this.contract = null; // {seat, value, suit, mult}
+    this.auction = []; // toutes les annonces, dans l'ordre (sert aux conventions des robots)
+    this.playedBy = [[], [], [], []];
     this.bids = [null, null, null, null]; // dernière annonce de chaque joueur (pour l'affichage)
     this.passes = 0;
     this.awaitSurcoinche = false;
@@ -268,6 +272,7 @@ class Game {
     if (a.kind === 'bid') {
       const v = a.value | 0;
       if (!opt.values.includes(v) || !SUITS.includes(a.suit)) throw new Error('Annonce invalide.');
+      this.auction.push({ seat, value: v, suit: a.suit, prev: this.contract ? { ...this.contract } : null });
       this.contract = { seat, value: v, suit: a.suit, mult: 1 };
       this.bids[seat] = { kind: 'bid', value: v, suit: a.suit };
       this.passes = 0;
@@ -329,6 +334,7 @@ class Game {
       }
     }
     this.hands[seat] = this.hands[seat].filter(c => c !== card);
+    if (this.playedBy) this.playedBy[seat].push(card);
     this.trick.push({ seat, card });
     if (this.isBeloteCard(seat, card)) {
       if (this.beloteSaid === 0) {
@@ -424,8 +430,8 @@ class Game {
       if (!pl || !pl.bot) return;
       try {
         const lvl = pl.level || this.botLevel;
-        if (this.phase === 'bidding') this.bid(seat, lvl === 'expert' ? expertBid(this, seat) : lvl === 'facile' ? easyBid(this, seat) : botBid(this, seat));
-        else if (this.phase === 'playing') this.play(seat, lvl === 'expert' ? expertPlay(this, seat) : lvl === 'facile' ? easyPlay(this, seat) : botPlay(this, seat), true);
+        if (this.phase === 'bidding') this.bid(seat, lvl === 'expert' ? expertBid(this, seat) : lvl === 'expert1' ? heurBid(this, seat) : lvl === 'facile' ? easyBid(this, seat) : botBid(this, seat));
+        else if (this.phase === 'playing') this.play(seat, lvl === 'expert' ? expertPlay(this, seat) : lvl === 'expert1' ? heurPlay(this, seat) : lvl === 'facile' ? easyPlay(this, seat) : botPlay(this, seat), true);
       } catch (e) { console.error('bot', e); }
       this.changed();
     }, this.botDelay ?? 800);
@@ -554,7 +560,7 @@ function handValue(hand, s) {
   }
   return v;
 }
-function expertBid(g, seat) {
+function heurBid(g, seat) {
   const opt = g.bidOptions(seat);
   if (opt.surcoinche) {
     const c = g.contract;
@@ -584,7 +590,7 @@ function expertBid(g, seat) {
   if (best.s && val >= 80 && opt.values.includes(val)) return { kind: 'bid', value: val, suit: best.s };
   return { kind: 'pass' };
 }
-function expertPlay(g, seat) {
+function heurPlay(g, seat) {
   const trump = g.contract.suit, trick = g.trick, legal = g.legalFor(seat);
   if (legal.length === 1) return legal[0];
   const att = team(g.contract.seat) === team(seat);
@@ -667,4 +673,232 @@ function expertPlay(g, seat) {
   return discard(legal);
 }
 
-module.exports = { REACTIONS, THROWS, expertPlay, expertBid, Game, legalCards, trickWinner, points, SUITS, BID_VALUES };
+// ================= Robots Expert (v2) : mémoire complète + conventions + simulations =================
+// Le robot ne voit que ce qu'un vrai joueur voit : sa main, les plis joués (et qui les a joués),
+// les couleurs où chacun a montré qu'il était « court », la belote annoncée et les annonces.
+// Pour chaque décision, il imagine des dizaines de répartitions possibles des cartes cachées
+// (compatibles avec tout ça) et joue la donne jusqu'au bout dans sa tête pour chaque choix.
+// Conventions d'annonces : ouvrir à 80 = j'ai le valet d'atout ; le partenaire monte de 10 par as.
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+// Ce que le robot sait (ou peut déduire) des mains adverses
+function knowledge(g, seat) {
+  const seen = new Set([...g.hands[seat], ...(g.played || []), ...g.trick.map(t => t.card)]);
+  const unseen = ALL_CARDS.filter(c => !seen.has(c));
+  const K = {
+    seat, unseen, counts: g.hands.map(h => h.length),
+    voids: (g.voids || [0, 1, 2, 3].map(() => new Set())).map(v => new Set(v)),
+    must: [[], [], [], []], aces: [null, null, null, null],
+    playedBy: (g.playedBy || [[], [], [], []]),
+  };
+  const un = new Set(unseen);
+  for (const a of g.auction || []) {
+    if (a.seat === seat) continue;
+    if (!a.prev && a.value === 80 && un.has('J' + a.suit)) K.must[a.seat].push('J' + a.suit);       // 80 = valet
+    if (a.prev && a.prev.seat === partnerOf(a.seat) && a.prev.suit === a.suit)                       // +10 par as
+      K.aces[a.seat] = { n: Math.round((a.value - a.prev.value) / 10), trump: a.suit };
+  }
+  if (g.contract && g.beloteSaid >= 1 && g.belote !== seat && g.phase === 'playing') {
+    for (const r of ['K', 'Q']) if (un.has(r + g.contract.suit)) K.must[g.belote].push(r + g.contract.suit);
+  }
+  for (let p = 0; p < 4; p++) K.must[p] = K.must[p].filter(c => !K.voids[p].has(suitOf(c)));
+  return K;
+}
+
+// Tire au hasard une répartition des cartes cachées compatible avec ce qu'on sait
+function sampleDeal(K, myHand, strict = true) {
+  const others = [0, 1, 2, 3].filter(p => p !== K.seat);
+  const H = [[], [], [], []]; H[K.seat] = myHand.slice();
+  const pool = new Set(K.unseen), forb = [0, 1, 2, 3].map(() => new Set());
+  const give = (p, c) => { H[p].push(c); pool.delete(c); };
+  for (const p of others) for (const c of K.must[p]) if (pool.has(c)) give(p, c);
+  if (strict) for (const p of others) {
+    const A = K.aces[p]; if (!A) continue;
+    const already = K.playedBy[p].filter(c => rankOf(c) === 'A' && suitOf(c) !== A.trump).length + H[p].filter(c => rankOf(c) === 'A' && suitOf(c) !== A.trump).length;
+    const free = shuffle([...pool].filter(c => rankOf(c) === 'A' && suitOf(c) !== A.trump && !K.voids[p].has(suitOf(c))));
+    const need = Math.max(0, A.n - already);
+    free.slice(0, need).forEach(c => give(p, c));
+    free.slice(need).forEach(c => forb[p].add(c));
+  }
+  const need = [0, 0, 0, 0];
+  for (const p of others) { need[p] = K.counts[p] - H[p].length; if (need[p] < 0) return null; }
+  let cards = shuffle([...pool]);
+  while (cards.length) {
+    let bi = -1, bc = null;
+    for (let i = 0; i < cards.length; i++) {
+      const c = cards[i], cs = others.filter(p => need[p] > 0 && (!strict || (!K.voids[p].has(suitOf(c)) && !forb[p].has(c))));
+      if (!bc || cs.length < bc.length) { bi = i; bc = cs; if (cs.length <= 1) break; }
+    }
+    if (!bc.length) return null;
+    let r = Math.random() * bc.reduce((s, p) => s + need[p], 0), p = bc[0];
+    for (const q of bc) { r -= need[q]; if (r <= 0) { p = q; break; } }
+    H[p].push(cards[bi]); need[p]--; cards.splice(bi, 1);
+  }
+  return H;
+}
+function drawDeal(K, myHand) {
+  for (let t = 0; t < 12; t++) { const H = sampleDeal(K, myHand, true); if (H) return H; }
+  for (let t = 0; t < 6; t++) { const H = sampleDeal(K, myHand, false); if (H) return H; }
+  return null;
+}
+
+// Donne simulée (mêmes règles que la vraie partie, sans affichage)
+class Sim {
+  constructor(o) { Object.assign(this, o); this.phase = 'playing'; }
+  legalFor(seat) { return legalCards(this.hands[seat], this.trick, this.contract.suit, seat); }
+  play(seat, card) {
+    const trump = this.contract.suit;
+    if (this.trick.length) {
+      const led = suitOf(this.trick[0].card);
+      if (suitOf(card) !== led) {
+        this.voids[seat].add(led);
+        const w = trickWinner(this.trick, trump);
+        if (suitOf(card) !== trump && (led === trump || team(w) !== team(seat))) this.voids[seat].add(trump);
+      }
+    }
+    this.hands[seat] = this.hands[seat].filter(c => c !== card);
+    this.playedBy[seat].push(card);
+    this.trick.push({ seat, card });
+    if (this.trick.length < 4) { this.turn = (seat + 1) % 4; return; }
+    const w = trickWinner(this.trick, trump);
+    this.cardPts[team(w)] += this.trick.reduce((s, t) => s + points(t.card, trump), 0);
+    this.tricks[team(w)]++;
+    this.played.push(...this.trick.map(t => t.card));
+    this.trick = []; this.turn = w;
+    if (this.hands.every(h => !h.length)) { this.cardPts[team(w)] += 10; this.done = true; }
+  }
+  run() { let k = 0; while (!this.done && k++ < 40) this.play(this.turn, heurPlay(this, this.turn)); }
+  beloteTeam() {
+    if (this.beloteSeat === -1) return null;
+    if (this.beloteSeat != null) return team(this.beloteSeat);
+    const t = this.contract.suit;
+    for (let p = 0; p < 4; p++) if (this.playedBy[p].includes('K' + t) && this.playedBy[p].includes('Q' + t)) return team(p);
+    return null;
+  }
+  // Points de l'équipe qui a pris (capot = 250), belote comprise
+  attPoints() {
+    const att = team(this.contract.seat), bt = this.beloteTeam();
+    const base = this.tricks[att] === 8 ? 250 : this.tricks[1 - att] === 8 ? 0 : this.cardPts[att];
+    return base + (bt === att ? 20 : 0);
+  }
+  // Ce que la donne rapporte à « myTeam » moins ce qu'elle rapporte aux autres (même calcul que score())
+  gain(myTeam) {
+    const c = this.contract, att = team(c.seat), def = 1 - att;
+    let cp = this.cardPts.slice();
+    if (this.tricks[att] === 8) { cp = [0, 0]; cp[att] = 250; }
+    if (this.tricks[def] === 8) { cp = [0, 0]; cp[def] = 250; }
+    const bel = [0, 0], bt = this.beloteTeam(); if (bt != null) bel[bt] = 20;
+    const made = c.value === 250 ? this.tricks[att] === 8 : cp[att] + bel[att] >= c.value;
+    const g = [0, 0];
+    if (this.scoring === 'annonces') { if (made) g[att] = c.value * c.mult; else g[def] = 160 + c.value * c.mult; }
+    else if (made) { if (c.mult === 1) { g[att] = c.value + cp[att]; g[def] = cp[def]; } else g[att] = c.value * c.mult + 160; }
+    else g[def] = 160 + c.value * c.mult;
+    g[0] += bel[0]; g[1] += bel[1];
+    return g[myTeam] - g[1 - myTeam];
+  }
+}
+function simFrom(g, H, seat) {
+  return new Sim({
+    contract: g.contract, scoring: g.scoring, hands: H.map(h => h.slice()), trick: g.trick.slice(), played: (g.played || []).slice(),
+    voids: g.voids.map(v => new Set(v)), cardPts: g.cardPts.slice(), tricks: g.tricks.slice(), turn: seat,
+    playedBy: (g.playedBy || [[], [], [], []]).map(a => a.slice()),
+    beloteSeat: g.beloteSaid >= 1 ? g.belote : g.beloteSaid === -1 ? -1 : null,
+  });
+}
+
+// --- Jeu de la carte : on essaie chaque carte jouable sur les mêmes répartitions imaginées ---
+function expertPlay(g, seat) {
+  const legal = g.legalFor(seat);
+  if (legal.length === 1) return legal[0];
+  const K = knowledge(g, seat), me = team(seat);
+  const N = Math.max(14, Math.min(48, Math.floor(260 / legal.length)));
+  const tot = Object.fromEntries(legal.map(c => [c, 0]));
+  let n = 0;
+  for (let i = 0; i < N; i++) {
+    const H = drawDeal(K, g.hands[seat]); if (!H) continue;
+    n++;
+    for (const c of legal) { const s = simFrom(g, H, seat); s.play(seat, c); s.run(); tot[c] += s.gain(me); }
+  }
+  const h = heurPlay(g, seat);
+  if (!n) return h;
+  tot[h] += n * 1.5; // à valeur égale, on garde le coup « naturel »
+  return legal.reduce((b, c) => tot[c] > tot[b] ? c : b, legal[0]);
+}
+
+// --- Annonces ---
+// Joue la donne entière dans plusieurs répartitions imaginées : points faits par l'équipe qui prend
+function bidSims(g, seat, contract, N = 18) {
+  const K = knowledge(g, seat), res = [];
+  for (let i = 0; i < N; i++) {
+    const H = drawDeal(K, g.hands[seat]); if (!H) continue;
+    const s = new Sim({ contract: { mult: 1, ...contract }, scoring: g.scoring, hands: H, trick: [], played: [], voids: [0, 1, 2, 3].map(() => new Set()),
+      cardPts: [0, 0], tricks: [0, 0], turn: (g.dealer + 1) % 4, playedBy: [[], [], [], []], beloteSeat: null });
+    s.run(); res.push(s.attPoints());
+  }
+  return res;
+}
+// Plus haute annonce qu'on réussit dans au moins « p » des cas imaginés (0 = mieux vaut passer)
+const TUNE = { p: 0.8, coin: 0.92, minCoin: 80, maxRaise: 160 }; // réglés par duels « duplicate »
+function safeValue(res, p = TUNE.p) {
+  if (!res.length) return 0;
+  const frac = v => res.filter(x => x >= v).length / res.length;
+  if (frac(250) >= 0.75) return 250;
+  for (let v = 160; v >= 80; v -= 10) if (frac(v) >= p) return v;
+  return 0;
+}
+function bestOwnContract(g, seat, suits = SUITS) {
+  let best = { v: 0, s: null, mean: 0 };
+  for (const s of suits) {
+    const res = bidSims(g, seat, { seat, value: 80, suit: s });
+    const v = safeValue(res), mean = res.reduce((a, b) => a + b, 0) / (res.length || 1);
+    if (v > best.v || (v === best.v && mean > best.mean)) best = { v, s, mean };
+  }
+  return best;
+}
+function expertBid(g, seat) {
+  const opt = g.bidOptions(seat), c = g.contract, hand = g.hands[seat];
+  const PASS = { kind: 'pass' };
+  const can = v => opt.values.includes(v);
+  if (opt.surcoinche) {
+    const res = bidSims(g, seat, c, 24);
+    return res.length && res.filter(x => x >= c.value).length / res.length >= 0.82 ? { kind: 'surcoinche' } : PASS;
+  }
+  if (!opt.values.length) return PASS;
+  const auc = g.auction || [], part = partnerOf(seat);
+  const lastOf = p => [...auc].reverse().find(a => a.seat === p);
+  if (!c) {
+    // Ouverture : 80 seulement si on a le valet (convention), sinon il faut un vrai jeu
+    const best = bestOwnContract(g, seat);
+    if (!best.s || best.v < 80) return PASS;
+    if (hand.includes('J' + best.s)) return { kind: 'bid', value: 80, suit: best.s };
+    return best.v >= 90 && can(best.v) ? { kind: 'bid', value: best.v, suit: best.s } : PASS;
+  }
+  if (c.seat === part) {
+    const pb = lastOf(part);
+    // Le partenaire vient de répondre à MON annonce : je conclus au bon niveau
+    if (pb && pb.prev && pb.prev.seat === seat) {
+      const res = bidSims(g, seat, { seat, value: c.value, suit: c.suit });
+      const v = safeValue(res);
+      return v > c.value && can(v) ? { kind: 'bid', value: v, suit: c.suit } : PASS;
+    }
+    // Le partenaire a annoncé : je réponds une seule fois, +10 par as (hors atout)
+    const answered = auc.some(a => a.seat === seat && a.prev && a.prev.seat === part && a.prev.suit === c.suit);
+    if (answered) return PASS;
+    const aces = hand.filter(x => rankOf(x) === 'A' && suitOf(x) !== c.suit).length;
+    const v = Math.min(TUNE.maxRaise, c.value + 10 * aces);
+    return aces && can(v) ? { kind: 'bid', value: v, suit: c.suit } : PASS;
+  }
+  if (team(c.seat) !== team(seat)) {
+    // Contre : on coinche quand l'adversaire chute dans la grande majorité des cas imaginés
+    if (opt.coinche) {
+      const res = bidSims(g, seat, c, 22);
+      if (c.value >= TUNE.minCoin && res.length && res.filter(x => x < c.value).length / res.length >= TUNE.coin) return { kind: 'coinche' };
+    }
+    // Surenchère seulement si on la réussit vraiment
+    const best = bestOwnContract(g, seat, SUITS.filter(s => s !== c.suit));
+    if (best.s && best.v > c.value && can(best.v)) return { kind: 'bid', value: best.v, suit: best.s };
+  }
+  return PASS;
+}
+
+module.exports = { TUNE, REACTIONS, THROWS, expertPlay, expertBid, heurPlay, heurBid, botBid, botPlay, Game, legalCards, trickWinner, points, SUITS, BID_VALUES };

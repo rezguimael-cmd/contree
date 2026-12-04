@@ -280,12 +280,13 @@ input:focus{border-color:var(--gold)}
 
 .fxi,.throw,.comic{position:fixed;pointer-events:none;z-index:9}
 .fxi svg,.throw svg{width:100%;height:100%;display:block;overflow:visible}
+.fxi img,.throw img{width:100%;height:100%;display:block;object-fit:contain;-webkit-user-drag:none}
 .throw{filter:drop-shadow(0 8px 6px #0008)}
 .comic{display:grid;place-items:center;text-align:center;z-index:10}
 .comic b{font-family:var(--title);font-weight:400;font-size:24px;line-height:1;white-space:nowrap;-webkit-text-stroke:5px #1a0d05;paint-order:stroke fill;text-shadow:0 4px 0 #1a0d05}
 .emogrid.throws{grid-template-columns:repeat(4,minmax(0,1fr))}
 .emobtn.art{aspect-ratio:auto;padding:8px 4px 6px;display:flex;flex-direction:column;align-items:center;gap:4px}
-.emobtn.art svg{width:52px;height:52px}
+.emobtn.art svg,.emobtn.art img{width:52px;height:52px;object-fit:contain}
 .emobtn.art small{font-size:11px;color:var(--muted);line-height:1.1}
 .avgrid{grid-template-columns:repeat(auto-fill,minmax(60px,1fr));max-height:230px}
 
@@ -389,6 +390,8 @@ img.char.m-happy{filter:saturate(1.15) brightness(1.06)}
 .room::before{content:"";position:absolute;inset:-8px;background:url(/saloon.jpg) 50% 40%/cover;filter:blur(1.6px) brightness(.62) saturate(1.05);opacity:1;z-index:0}
 .room::after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at 50% 35%,#0000 40%,#000a 100%);pointer-events:none;z-index:0}
 .fig img.flip{transform:scaleX(-1)}
+.fig img.xfade{position:absolute;inset:0}
+.face-fx img.decal{position:absolute;object-fit:contain;filter:drop-shadow(0 2px 3px #0006);will-change:transform}
 .felt-logo{opacity:.7}
 img.char.thumb{object-fit:cover;object-position:50% 18%;background:radial-gradient(ellipse at 50% 30%,#5a3418,#1c1009)}
 

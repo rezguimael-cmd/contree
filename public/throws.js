@@ -72,9 +72,15 @@
     shell: () => svg('<path d="M10 70 L30 20 L46 46 L60 14 L90 64 Q50 90 10 70Z" fill="#f4e7d0" stroke="#c8a880" stroke-width="3"/>'),
     fly: () => svg('<ellipse cx="34" cy="38" rx="20" ry="13" fill="#cfe8ff" opacity=".8" transform="rotate(-30 34 38)"/><ellipse cx="66" cy="38" rx="20" ry="13" fill="#cfe8ff" opacity=".8" transform="rotate(30 66 38)"/><ellipse cx="50" cy="60" rx="16" ry="20" fill="#1a1a1a"/><circle cx="44" cy="46" r="5" fill="#a01010"/><circle cx="56" cy="46" r="5" fill="#a01010"/>'),
     cork: () => svg(vol('path', 'd="M34 20 L66 20 L62 80 L38 80Z"', '#c8955a') + '<path d="M38 34 H62 M39 50 H61 M40 66 H60" stroke="#8a5a2a" stroke-width="3"/>'),
-    lips: () => ART.kiss.svg,
+    lips: () => ART.kiss.svg0,
   };
 
+  // Objets en image réaliste (rendus 3D détourés, dans /fx). Le dessin SVG reste dispo en .svg0.
+  for (const id of Object.keys(ART)) {
+    ART[id].svg0 = ART[id].svg;
+    ART[id].svg = `<img src="/fx/${id}.png" alt="" draggable="false">`;
+    new Image().src = `/fx/${id}.png`; // préchargement
+  }
   window.THROW_ART = ART;
   window.FX_ART = P;
 })();
