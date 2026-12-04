@@ -35,10 +35,27 @@ async function api(path, body) {
 }
 const act = a => api('action', { code, action: a }).then(() => true, e => { toast(e.message); return false; });
 function show(id) { for (const s of ['home', 'lobby', 'table']) $(s).classList.toggle('hidden', s !== id); }
+const PIPS = {
+  '7': [[0,0],[1,0],[.5,.25],[0,.5],[1,.5],[0,1],[1,1]],
+  '8': [[0,0],[1,0],[.5,.25],[0,.5],[1,.5],[.5,.75],[0,1],[1,1]],
+  '9': [[0,0],[1,0],[0,.333],[1,.333],[.5,.5],[0,.667],[1,.667],[0,1],[1,1]],
+  T: [[0,0],[1,0],[.5,.167],[0,.333],[1,.333],[0,.667],[1,.667],[.5,.833],[0,1],[1,1]],
+};
+const FACE_SVG = {
+  // couronne de roi
+  K: '<path d="M8 34 L4 12 L14 22 L20 6 L26 22 L36 12 L32 34 Z" fill="#f3d27a" stroke="#7a5418" stroke-width="1.5" stroke-linejoin="round"/><rect x="7" y="34" width="26" height="5" rx="1.5" fill="#e2b445" stroke="#7a5418" stroke-width="1.5"/><circle cx="20" cy="6" r="2.4" fill="#fff"/><circle cx="4" cy="12" r="2" fill="#fff"/><circle cx="36" cy="12" r="2" fill="#fff"/><circle cx="20" cy="28" r="2.6" fill="#c8102e"/>',
+  // diadème de dame
+  Q: '<path d="M6 34 Q6 20 12 16 Q14 26 20 14 Q26 26 28 16 Q34 20 34 34 Z" fill="#f3d27a" stroke="#7a5418" stroke-width="1.5" stroke-linejoin="round"/><rect x="6" y="34" width="28" height="5" rx="2.5" fill="#e2b445" stroke="#7a5418" stroke-width="1.5"/><circle cx="20" cy="11" r="3" fill="#fff"/><circle cx="12" cy="14" r="2" fill="#fff"/><circle cx="28" cy="14" r="2" fill="#fff"/><path d="M17 27 h6 l-3 5 z" fill="#1458d6"/>',
+  // chapeau à plume du valet
+  J: '<path d="M6 32 Q8 18 20 18 Q32 18 34 32 Z" fill="#f3d27a" stroke="#7a5418" stroke-width="1.5"/><path d="M3 33 Q20 38 37 33 L37 36 Q20 41 3 36 Z" fill="#e2b445" stroke="#7a5418" stroke-width="1.5"/><path d="M24 19 Q30 4 38 3 Q32 10 30 20 Z" fill="#fff" stroke="#7a5418" stroke-width="1.2"/><path d="M27 18 Q31 9 36 5" stroke="#c9b48f" stroke-width="1" fill="none"/>',
+};
 function cardHTML(c, cls = '', style = '') {
   c = String(c); const s = c[1], r = c[0], rk = RK[r] || '?', sy = SYM[s] || '?';
-  const center = 'JQK'.includes(r) ? `<span class="face">${rk}</span>` : `<span class="pip">${sy}</span>`;
-  return `<div class="card ${RED[s] ? 'r' : ''} ${cls}" data-c="${esc(c)}" style="${style}"><span class="tl">${rk}<br>${sy}</span>${center}<span class="br">${rk}<br>${sy}</span></div>`;
+  let center;
+  if (PIPS[r]) center = `<span class="pips">${PIPS[r].map(([x, y]) => `<i style="left:${x * 100}%;top:${y * 100}%"${y > .5 ? ' class="dn"' : ''}>${sy}</i>`).join('')}</span>`;
+  else if (r === 'A') center = `<span class="ace">${sy}</span>`;
+  else center = `<span class="fig"><svg viewBox="0 0 40 42">${FACE_SVG[r]}</svg><b>${sy}</b></span>`;
+  return `<div class="card s${s} ${cls}" data-c="${esc(c)}" style="${style}"><span class="tl"><b${r === 'T' ? ' class="t"' : ''}>${rk}</b><i>${sy}</i></span>${center}<span class="br"><b>${rk}</b><i>${sy}</i></span></div>`;
 }
 const rot = c => ((c.charCodeAt(0) * 7 + c.charCodeAt(1) * 13) % 13) - 6; // petite inclinaison naturelle, stable par carte
 const pname = seat => (S.players[seat] && S.players[seat].name) || '—';
@@ -184,7 +201,7 @@ function contractHTML() {
 }
 
 function bubbleFor(seat) {
-  if (S.phase !== 'bidding' || !S.bids[seat]) return '';
+  return ''; // les annonces sont maintenant des jetons posés sur le tapis
   const b = S.bids[seat];
   if (b.kind === 'pass') return `<div class="bubble pass">Passe</div>`;
   if (b.kind === 'bid') return `<div class="bubble ${RED[b.suit] ? 'r' : ''}">${bidLabel(b.value)} ${SYM[b.suit]}</div>`;
@@ -251,6 +268,7 @@ window.addEventListener('resize', () => { if (S && S.phase !== 'lobby') for (let
 function renderTable() {
   const a = us();
   $('table').classList.toggle('bidding', S.phase === 'bidding');
+  $('table').classList.toggle('mybid', !!(S.bidOptions && !S.bidOptions.volee));
   for (const [id, t] of [['sUs', a], ['sThem', 1 - a]]) {
     const el = $(id);
     if (String(S.scores[t]) !== el.textContent) {
@@ -374,27 +392,91 @@ function ruleHint() {
 }
 
 // ---------- Enchères ----------
+// ---------- Annonces : jetons posés sur le tapis + commandes discrètes devant moi ----------
+const chipCol = v => v === 250 ? '#111' : ['#2f6b4a', '#1f4f8a', '#7a2a8a'][((v / 10) | 0) % 3];
+const chipLbl = v => v === 250 ? 'Capot' : v;
+const sname = seat => esc(pname(seat).replace(/ \(robot\)$/, ''));
+let bidSuit = null, bidKey = null;
+function plaqueHTML() {
+  const c = S.contract;
+  if (!c) {
+    const who = S.turn == null ? '' : S.turn === S.me ? 'À toi de parler' : `À ${sname(S.turn)} de parler`;
+    return `<div class="k">Annonces</div><div class="w">${sname(S.dealer)} distribue</div><div class="n">${who}</div>`;
+  }
+  const role = c.seat === S.me ? 'toi' : c.seat % 2 === us() ? 'ton partenaire' : 'adversaire';
+  const tag = c.mult > 1 ? `<span class="ctag">${c.mult === 4 ? 'Surcoinché ×4' : 'Coinché ×2'}</span>` : '';
+  // sens des conventions pour l'équipe qui a le contrat
+  const notes = (S.auction || []).filter(a => a.suit === c.suit && a.seat % 2 === c.seat % 2).map(a =>
+    a.open && a.value === 80 ? `${sname(a.seat)} a le valet ${SYM[c.suit]}` : a.raise > 0 ? `${sname(a.seat)} : ${a.raise} as` : '').filter(Boolean).join(' · ');
+  return `<div class="k">Contrat ${tag}</div><div class="v"><span class="s${c.suit}">${SYM[c.suit]}</span>${bidLabel(c.value)} ${SUIT_NAME[c.suit]}</div>
+    <div class="w">${sname(c.seat)} · ${role}</div>${notes ? `<div class="n">${notes}</div>` : ''}`;
+}
+function renderBets() {
+  const el = $('bets');
+  if (S.phase !== 'bidding') return setHTML(el, '');
+  const auc = S.auction || [], c = S.contract, myTurn = !!(S.bidOptions && !S.bidOptions.volee);
+  let html = '';
+  for (let seat = 0; seat < 4; seat++) {
+    const r = rel(seat), mine = auc.filter(a => a.seat === seat), b = S.bids[seat];
+    if (r === 0 && myTurn) continue; // mes commandes prennent la place
+    let inner = '';
+    if (mine.length) {
+      const last = mine[mine.length - 1];
+      inner = `<span class="stack">${mine.map((a, i) => `<i class="chip" style="--c:${chipCol(a.value)};--i:${i}">${chipLbl(a.value)}</i>`).join('')}</span><i class="tok s${last.suit}">${SYM[last.suit]}</i>`;
+    }
+    if (b && b.kind === 'pass') inner += `<span class="passp">Passe</span>`;
+    if (b && (b.kind === 'coinche' || b.kind === 'surcoinche')) inner += `<i class="chip co">${b.kind === 'coinche' ? 'Coinche' : 'Surco.'}</i>`;
+    if (!inner) continue;
+    html += `<div class="bet r${r} ${c && c.seat === seat ? 'win' : ''} ${b && b.kind === 'pass' && mine.length ? 'gone' : ''}">${inner}</div>`;
+  }
+  if (!myTurn) html += `<div class="plaque">${plaqueHTML()}</div>`;
+  setHTML(el, html);
+}
 function renderBids() {
   const o = S.bidOptions, panel = $('bidPanel');
-  if (!o) { panel.classList.add('hidden'); bidValue = null; panel._h = null; return; }
+  renderBets();
+  if (!o) { panel.classList.add('hidden'); bidKey = null; panel._h = null; return; }
   panel.classList.remove('hidden');
-  if (o.volee) {
-    return setHTML(panel, `<div class="volee"><span>Contrer à la volée ?</span><button class="btn red" data-k="coinche">Coincher !</button></div>`);
-  }
+  panel.classList.toggle('volee', !!o.volee);
+  if (o.volee) return setHTML(panel, `<button class="chip co pulse" data-k="coinche">Coincher</button>`);
   if (o.surcoinche) {
-    return setHTML(panel, `<div class="title">Ton contrat est coinché !</div><div class="actions"><button class="btn" data-k="pass">On joue (×2)</button><button class="btn red" data-k="surcoinche">Surcoincher (×4)</button></div>`);
+    return setHTML(panel, `<div class="hint"><span class="dot"></span>Ton contrat est coinché !</div>
+      <div class="row"><button class="passb" data-k="pass">On joue ×2</button><button class="chip co wide" data-k="surcoinche">Surcoincher ×4</button></div>`);
   }
-  if (bidValue != null && !o.values.includes(bidValue)) bidValue = null;
-  setHTML(panel, `<div class="title">À toi d'annoncer</div>
-    <div class="chips">${o.values.map(v => `<button class="chipbtn ${v === 250 ? 'capot' : ''} ${v === bidValue ? 'on' : ''}" data-v="${v}">${bidLabel(v)}</button>`).join('')}</div>
-    <div class="suits">${['S', 'H', 'C', 'D'].map(s => `<button class="suitbtn ${RED[s] ? 'r' : ''}" data-s="${s}" ${bidValue == null ? 'disabled' : ''} aria-label="${SUIT_NAME[s]}">${SYM[s]}</button>`).join('')}</div>
-    <div class="actions"><button class="btn" data-k="pass">Passer</button>${o.coinche ? '<button class="btn red" data-k="coinche">Coincher !</button>' : ''}</div>
-    <div class="hint">${bidValue == null ? "Choisis un jeton, puis la couleur d'atout." : `${bidLabel(bidValue)} à quelle couleur ?`}</div>`);
+  const c = S.contract, part = c && c.seat === (S.me + 2) % 4;
+  // nouvelle prise de parole : valeurs par défaut (convention +10 par as si le partenaire a pris)
+  const key = S.handNo + ':' + (S.auction || []).length;
+  let hint;
+  if (bidKey !== key) {
+    bidKey = key; bidSuit = null; bidValue = o.values[0];
+    if (part) {
+      const aces = S.hand.filter(x => x[0] === 'A' && x[1] !== c.suit).length, v = c.value + 10 * aces;
+      bidSuit = c.suit; if (aces && o.values.includes(v)) bidValue = v;
+    }
+  }
+  if (!o.values.includes(bidValue)) bidValue = o.values[0];
+  const cur = c ? `${sname(c.seat)} : <b class="s${c.suit} cs">${SYM[c.suit]}</b><b>${bidLabel(c.value)}</b>${c.mult > 1 ? ' coinché' : ''}` : '';
+  if (part) {
+    const aces = S.hand.filter(x => x[0] === 'A' && x[1] !== c.suit).length;
+    hint = `${cur} · ` + (aces ? `tu as ${aces} as → monte à <b>${Math.min(160, c.value + 10 * aces)}</b>` : `pas d'as → passe`);
+  } else if (!c) hint = bidSuit && S.hand.includes('J' + bidSuit) && bidValue === 80 ? `80 = tu as le valet ${SYM[bidSuit]} ✓` : `À toi · ouvrir à 80 = j'ai le valet`;
+  else hint = `${cur} · pour prendre, dépasse-le`;
+  const i = o.values.indexOf(bidValue);
+  setHTML(panel, `<div class="hint"><span class="dot"></span>${hint}</div>
+    <div class="toks">${['S', 'H', 'D', 'C'].map(s => `<button class="tk s${s} ${s === bidSuit ? 'on' : bidSuit ? 'dim' : ''}" data-s="${s}" aria-label="${SUIT_NAME[s]}">${SYM[s]}</button>`).join('')}</div>
+    <div class="row"><span class="step"><button class="ar" data-d="-1" ${i <= 0 ? 'disabled' : ''} aria-label="Moins">‹</button><i class="chip" style="--c:${chipCol(bidValue)}">${chipLbl(bidValue)}</i><button class="ar" data-d="1" ${i >= o.values.length - 1 ? 'disabled' : ''} aria-label="Plus">›</button></span>
+      <button class="go ${bidSuit ? '' : 'off'}" data-k="go">${bidSuit ? `Miser <span class="s${bidSuit}">${SYM[bidSuit]}</span> ${bidLabel(bidValue)}` : 'Choisis l\'atout'}</button></div>
+    <div class="row"><button class="passb" data-k="pass">Passe</button>${o.coinche ? '<button class="chip co" data-k="coinche">Coincher</button>' : ''}</div>`);
 }
 $('bidPanel').onclick = e => {
-  const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.v) { bidValue = +b.dataset.v; return renderBids(); }
-  if (b.dataset.s && bidValue != null) { const v = bidValue; bidValue = null; return act({ type: 'bid', kind: 'bid', value: v, suit: b.dataset.s }); }
+  const b = e.target.closest('button'); if (!b || b.disabled) return;
+  const o = S && S.bidOptions; if (!o) return;
+  if (b.dataset.s) { bidSuit = b.dataset.s; return renderBids(); }
+  if (b.dataset.d) { const i = Math.max(0, Math.min(o.values.length - 1, o.values.indexOf(bidValue) + +b.dataset.d)); bidValue = o.values[i]; return renderBids(); }
+  if (b.dataset.k === 'go') {
+    if (!bidSuit) return toast("Choisis d'abord la couleur d'atout.");
+    return act({ type: 'bid', kind: 'bid', value: bidValue, suit: bidSuit });
+  }
   if (b.dataset.k) act({ type: 'bid', kind: b.dataset.k });
 };
 

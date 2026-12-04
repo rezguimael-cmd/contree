@@ -451,6 +451,9 @@ class Game {
       hand: inHand && me >= 0 ? sortHand(this.hands[me], trump || (this.contract && this.contract.suit)) : [],
       counts: inHand ? this.hands.map(h => h.length) : [0, 0, 0, 0],
       contract: this.contract || null, bids: this.bids || [], awaitSurcoinche: !!this.awaitSurcoinche,
+      // historique public des annonces (pour les jetons sur le tapis et le sens des conventions)
+      auction: (this.auction || []).map(a => ({ seat: a.seat, value: a.value, suit: a.suit, open: !a.prev,
+        raise: a.prev && a.prev.seat === (a.seat + 2) % 4 && a.prev.suit === a.suit ? Math.round((a.value - a.prev.value) / 10) : null })),
       bidOptions: me >= 0 ? this.bidOptions(me) : null,
       legal: me >= 0 ? this.legalFor(me) : [],
       trick: this.trick || [], trickWinner: this.trickWinnerSeat ?? null, lastTrick: this.lastTrick || null,
